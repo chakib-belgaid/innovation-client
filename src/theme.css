@@ -695,3 +695,49 @@ body:has(dialog[open]) {
     transition: none;
   }
 }
+.volume-control {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 44px;
+  gap: 8px 18px;
+}
+.volume-control + .volume-control {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.volume-control label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font: 500 17px var(--serif);
+}
+.volume-control label svg {
+  width: 20px;
+  color: var(--gold);
+}
+.volume-number {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.volume-control input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+  height: 34px;
+}
+@media (max-width: 370px) {
+  .toolbar .tool-group,
+  .toolbar .tools {
+    gap: 4px;
+  }
+  .toolbar .circle {
+    width: 31px;
+    height: 31px;
+  }
+  .toolbar .turn {
+    font-size: 13px;
+  }
+}

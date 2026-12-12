@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Cards, Library } from "./cards";
 import { type Game, type Catalog, needsBot } from "./model";
-import { Guide, Menu, Modal, chime } from "./ui";
+import { unlockSound, cue } from "./sound";
+import { Guide, Menu, Modal } from "./ui";
 import { type Entry, appendLog, restoreLog } from "./log";
 import { Table } from "./table";
 import "./theme.css";
@@ -83,7 +84,6 @@ function App() {
         });
         setEntries(appendLog(game, next, catalog, entries));
         setGame(next);
-        if (index === -1 && !needsBot(next)) chime();
       } catch (e) {
         fail(String(e));
       } finally {
@@ -129,12 +129,16 @@ function App() {
     </Cards>
   );
 }
-document.addEventListener("click", (event) => {
-  if (
-    event.target instanceof Element &&
-    event.target.closest("button:not(:disabled):not([title*='sounds'])")
-  )
-    chime();
-});
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("button:enabled");
+    if (!button || button.closest(".volume-control")) return;
+    unlockSound();
+    cue("tap");
+  },
+  true,
+);
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<App />);

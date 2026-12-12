@@ -8,11 +8,14 @@ import {
   ChevronRight,
   RotateCcw,
   Volume2,
+  Music,
+  AudioLines,
   VolumeX,
   Maximize,
   Minimize,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type Channel, cue, setVolume, volume } from "./sound";
 import { type Game, specials, promptName } from "./model";
 
 export function Modal({
@@ -112,27 +115,52 @@ function Frame() {
     </div>
   );
 }
-let audio: AudioContext | undefined;
-export function chime() {
-  if (localStorage.sounds !== "on" || !window.AudioContext) return;
-  audio ??= new AudioContext();
-  const ctx = audio;
-  void ctx.resume();
-  for (const [i, hz] of [587.33, 880, 1174.66].entries()) {
-    const wave = ctx.createOscillator(),
-      gain = ctx.createGain(),
-      t = ctx.currentTime + i * 0.055;
-    wave.frequency.value = hz;
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.038 / (i + 1), t + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.53);
-    wave.connect(gain).connect(ctx.destination);
-    wave.start(t);
-    wave.stop(t + 0.55);
+function VolumeControl({ channel, change }: { channel: Channel; change: () => void }) {
+  const value = volume(channel);
+  const [last, remember] = useState(value || 35);
+  const label = channel === "music" ? "Background music" : "Sound effects";
+  function adjust(next: number) {
+    setVolume(channel, next);
+    if (next > 0) remember(next);
+    change();
   }
+  return (
+    <div className="volume-control">
+      <label htmlFor={channel}>
+        {channel === "music" ? <Music /> : <AudioLines />}
+        {label}
+      </label>
+      <span className="volume-number">{value}%</span>
+      <input
+        id={channel}
+        type="range"
+        min="0"
+        max="100"
+        step="1"
+        value={value}
+        onChange={(event) => adjust(event.target.valueAsNumber)}
+        onPointerUp={() => {
+          if (channel === "effects") cue("turn");
+        }}
+      />
+      <button
+        type="button"
+        className="circle"
+        aria-label={`${value ? "Mute" : "Enable"} ${label.toLowerCase()}`}
+        onClick={() => {
+          adjust(value ? 0 : last);
+          if (channel === "effects" && !value) cue("turn");
+        }}
+      >
+        {value ? <Volume2 /> : <VolumeX />}
+      </button>
+    </div>
+  );
 }
 export function Tools() {
-  const [sounds, setSounds] = useState(localStorage.sounds === "on");
+  const [open, setOpen] = useState(false);
+  const [, refresh] = useState(0);
+  const change = () => refresh((i) => i + 1);
   const [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => {
     const update = () => setFull(!!document.fullscreenElement);
@@ -144,19 +172,21 @@ export function Tools() {
       <button
         className="circle"
         type="button"
-        title={sounds ? "Mute sounds" : "Enable sounds"}
-        aria-label={sounds ? "Mute sounds" : "Enable sounds"}
-        onClick={() => {
-          localStorage.sounds = sounds ? "off" : "on";
-          setSounds(!sounds);
-          chime();
-        }}
+        title="Audio settings"
+        aria-label="Audio settings"
+        onClick={() => setOpen(true)}
       >
-        {sounds ? <Volume2 /> : <VolumeX />}
+        {volume("music") || volume("effects") ? <Volume2 /> : <VolumeX />}
       </button>
+      {open && (
+        <Modal title="Audio settings" close={() => setOpen(false)}>
+          <VolumeControl channel="music" change={change} />
+          <VolumeControl channel="effects" change={change} />
+        </Modal>
+      )}
       {document.fullscreenEnabled && (
         <button
-          className="circle"
+          className="circle fullscreen"
           type="button"
           title={full ? "Exit fullscreen" : "Fullscreen"}
           aria-label={full ? "Exit fullscreen" : "Fullscreen"}
