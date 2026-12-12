@@ -1,0 +1,134 @@
+import { Database } from "bun:sqlite";
+import {
+  type Action,
+  type Catalog,
+  type Seat,
+  type Play,
+  type Game,
+  type Snapshot,
+  needsBot,
+} from "../src/model";
+import { choose } from "./bot";
+
+interface Session {
+  matchId: string;
+  you: string;
+  bot: string;
+  history: string;
+}
+export class Problem extends Error {
+  constructor(
+    message: string,
+    readonly status = 409,
+  ) {
+    super(message);
+  }
+}
+
+function describe(action: Action, seat: Seat, catalog: Catalog) {
+  const name = seat === "you" ? "You" : "Atlas";
+  switch (action.type) {
+    case "initial_meld":
+      return `${name} chose an opening card.`;
+    case "draw":
+      return `${name} drew a card.`;
+    case "achieve":
+      return `${name} claimed Age ${action.age}.`;
+    case "dogma":
+      return `${name} activated ${catalog.cards[action.card].name}.`;
+    case "meld":
+      return `${name} melded ${catalog.cards[action.card].name}.`;
+    case "answer":
+      return null;
+  }
+}
+
+export function matches(url: string, dbPath: string, catalog: Catalog) {
+  const db = new Database(dbPath, { create: true });
+  db.run(
+    "CREATE TABLE IF NOT EXISTS games (key TEXT PRIMARY KEY, matchId TEXT, you TEXT, bot TEXT, history TEXT)",
+  );
+  const sessions = db.query<Session, [string]>("SELECT * FROM games WHERE key=?");
+  const find = (key: string) => sessions.get(key);
+  async function engine<T>(path: string, token?: string, body?: unknown): Promise<T> {
+    const response = await fetch(`${url}/matches${path}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+    const result = await response.json();
+    if (!response.ok)
+      throw new Problem(
+        `Engine rejected the request (${result.error?.code ?? response.status}).`,
+        response.status,
+      );
+    return result as T;
+  }
+  async function start(key: string) {
+    const { matchId, joinCodes } = await engine<{ matchId: string; joinCodes: Record<Seat, string> }>(
+      "",
+      undefined,
+      { seats: ["you", "bot"] },
+    );
+    const join = async (seat: Seat) =>
+      (
+        await engine<{ token: string }>(`/${matchId}/join`, undefined, {
+          joinCode: joinCodes[seat],
+        })
+      ).token;
+    const you = await join("you"),
+      bot = await join("bot");
+    db.run("INSERT OR REPLACE INTO games VALUES (?,?,?,?,?)", [key, matchId, you, bot, "[]"]);
+    return state(key);
+  }
+  async function state(key: string): Promise<Game | null> {
+    const session = find(key);
+    if (!session) return null;
+    const data = await engine<Snapshot>(`/${session.matchId}`, session.you);
+    return { ...data, history: JSON.parse(session.history) };
+  }
+  async function move(key: string, play: Play) {
+    const session = find(key);
+    const human = await state(key);
+    if (
+      !session ||
+      !human ||
+      !play ||
+      session.matchId !== play.matchId ||
+      human.streamSeq !== play.seq ||
+      human.view.status.finished
+    ) {
+      throw new Problem("The table has changed. Refresh to see the current move.");
+    }
+    const seat = needsBot(human) ? "bot" : "you";
+    if ((play.index === -1) !== (seat === "bot")) throw new Problem("Wait for the active player.");
+    const snapshot = seat === "bot" ? await engine<Snapshot>(`/${session.matchId}`, session.bot) : human;
+    const { index, selected } = seat === "bot" ? choose(snapshot, catalog) : play;
+    const action = Number.isInteger(index) ? snapshot.legalActions[index] : null;
+    if (!action) throw new Problem("This action is unavailable.");
+    const command =
+      action.type === "answer"
+        ? { ...snapshot.resolution, selected }
+        : { expectedVersion: snapshot.version, action };
+    const result = await engine<Snapshot>(`/${session.matchId}/commands`, session[seat], {
+      ...command,
+      commandId: crypto.randomUUID(),
+    });
+    const line = describe(action, seat, catalog);
+    if (line) {
+      human.history.unshift(line);
+      db.run("UPDATE games SET history=? WHERE key=? AND matchId=?", [
+        JSON.stringify(human.history.slice(0, 100)),
+        key,
+        session.matchId,
+      ]);
+    }
+    // Bot responses include its private cards. Re-project the match for the human every time.
+    return seat === "bot" ? state(key) : { ...result, history: human.history.slice(0, 100) };
+  }
+  return { start, state, move, close: () => db.close() };
+}
