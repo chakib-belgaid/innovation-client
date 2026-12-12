@@ -11,7 +11,12 @@ bun install --frozen-lockfile
 bun run start
 ```
 
-Open [the table](http://127.0.0.1:4173/) and choose **New Game**. Pick a starting card. On your turn, select a hand card to meld it or a top card to activate its dogma. Select an achievement when it becomes available. Tap the history icon to review recent moves.
+Open [the table](http://127.0.0.1:4173/) and choose **New Game**. Pick a starting card. On your turn, select a hand card to meld it or a top card to activate its dogma. Select an achievement when it becomes available.
+
+- **Game log** shows recent moves beside the board or above it on smaller screens. Open it for up to 100 entries. Turn numbers and effect details survive a reload in the same tab. In a new tab the log starts with the server's shorter action summaries.
+- **Compact view** beside your hand hides the exposed edges and individual symbols on the board. The totals beside each player still count exactly the slots revealed by the engine's splay rules. Open a stack to inspect all its cards and see the exposed symbols. The browser remembers your view.
+- **Sound** starts after a button press. The speaker opens separate volume and mute controls for the original, locally synthesized music and game effects. Both settings persist. Audio pauses when the tab is hidden.
+- **Reduced motion** follows the system setting. Moves still appear in the log when animations are disabled.
 
 The Bun server starts the engine on a private loopback port by default. It keeps both seat credentials in a local SQLite database. Only the human seat's projection reaches the browser. The bot chooses from its own legal actions. The game advances while the table is open.
 
@@ -43,4 +48,4 @@ bun test integration
 bun run test:browser
 ```
 
-The HTTP test checks visibility and plays to a terminal state. The browser tests exercise desktop and phone layouts, the library, reload recovery and a full game via the controls. Decks are shuffled by the engine, so a single run does not cover every effect or victory condition.
+The HTTP test checks visibility and plays to a terminal state. The browser tests exercise desktop and phone layouts, the library, reload recovery, icon positions and totals for each splay, compact view, audio output, private draws, reduced motion and a full game via the controls. Decks are shuffled by the engine, so a single run does not cover every effect or victory condition.

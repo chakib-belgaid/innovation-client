@@ -5,6 +5,7 @@ import { type Game, type Catalog, needsBot } from "./model";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
 import { type Entry, appendLog, restoreLog } from "./log";
+import { useMoveEffects } from "./motion";
 import { Table } from "./table";
 import "./theme.css";
 import "./table.css";
@@ -24,6 +25,7 @@ function App() {
   const [catalog, load] = useState<Catalog | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [game, setGame] = useState<Game | null>(null);
+  const prepareEffects = useMoveEffects(game, entries);
   const [busy, working] = useState(true);
   const [error, fail] = useState("");
   const [screen, navigate] = useState<"library" | "guide" | null>(null);
@@ -82,6 +84,7 @@ function App() {
           index,
           selected,
         });
+        prepareEffects(game);
         setEntries(appendLog(game, next, catalog, entries));
         setGame(next);
       } catch (e) {
@@ -90,7 +93,7 @@ function App() {
         working(false);
       }
     },
-    [game, busy, entries, catalog],
+    [game, busy, entries, catalog, prepareEffects],
   );
   useEffect(() => {
     if (!game || !table || busy || error || screen || !needsBot(game)) return;

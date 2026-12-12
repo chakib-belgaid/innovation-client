@@ -213,22 +213,32 @@ function Player({
           ))}
         </div>
         <div className="stats">
-          <span title="Hand size">
+          <span data-stat="hand" title="Hand size">
             <Layers />
             {pile(v, "hand", seat).count}
           </span>
           {mine ? (
-            <button type="button" onClick={() => show("score")} aria-label={`Score: ${points}`}>
+            <button
+              type="button"
+              data-stat="score"
+              onClick={() => show("score")}
+              aria-label={`Score: ${points}`}
+            >
               <CircleStar />
               {points} <span>points</span>
             </button>
           ) : (
-            <span title="Atlas’s score pile is hidden">
+            <span data-stat="score" title="Atlas’s score pile is hidden">
               <CircleStar />
               {score.count} <span>scored</span>
             </span>
           )}
-          <button type="button" title="Achievements" onClick={() => show("achievements")}>
+          <button
+            type="button"
+            data-stat="trophy"
+            title="Achievements"
+            onClick={() => show("achievements")}
+          >
             <Trophy />
             {achievementCount(v, seat)}/{v.store.target}
           </button>
@@ -340,6 +350,7 @@ function Decks({ v, draw }: { v: View; draw?: Action }) {
         return (
           <div
             key={age}
+            data-deck={age}
             className={count ? (age === first ? "active" : "") : "empty"}
             title={`Age ${age} · ${count} cards left`}
           >
@@ -448,6 +459,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
             {hand.map((id) => (
               <button
                 className="opener"
+                data-card={id}
                 type="button"
                 key={id}
                 aria-label={`Meld ${c.cards[id].name}`}
@@ -495,6 +507,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
                       <button
                         key={id}
                         type="button"
+                        data-card={id}
                         aria-label={`Inspect ${c.cards[id].name}`}
                         onClick={() => show({ kind: "inspect", id })}
                       >
