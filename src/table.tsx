@@ -1,0 +1,574 @@
+import {
+  BookOpen,
+  GalleryVerticalEnd,
+  House,
+  ScrollText,
+  Trophy,
+  Crown,
+  Layers,
+  CircleStar,
+  Plus,
+  ChevronRight,
+  Landmark,
+  Sparkles,
+  Eye,
+} from "lucide-react";
+import { useState } from "react";
+import { Face, SymbolIcon, useCards } from "./cards";
+import {
+  type Action,
+  type Game,
+  type Seat,
+  type Prompt,
+  type Special,
+  type View,
+  colors,
+  board,
+  icons,
+  pile,
+  achievements,
+  achievementCount,
+  specials,
+  promptName,
+  needsBot,
+  updatedSelection,
+  eras,
+} from "./model";
+import { Modal, Tools } from "./ui";
+
+type Send = (index: number, selected?: string[]) => void;
+type TableProps = {
+  game: Game;
+  busy: boolean;
+  send: Send;
+  menu: () => void;
+  library: () => void;
+  guide: () => void;
+  start: () => void;
+};
+type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string };
+type Panel = Inspect | "history" | "achievements" | "score" | null;
+const goals: Record<Special, string> = {
+  empire: "Show at least three each of castles, crowns, leaves, bulbs, factories and clocks.",
+  monument: "Have a demand effect on at least four top cards.",
+  world: "Show twelve clocks.",
+  wonder: "Splay all five colors right, up or aslant.",
+  universe: "Have all five top cards at Age 8 or higher.",
+};
+function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: boolean }) {
+  const v = game.view;
+  return (
+    <>
+      <p>
+        Reach {v.store.target} achievements to win. Each age requires a top card of that age or higher
+        and the listed score.
+      </p>
+      <div className="claims">
+        {eras.slice(0, 10).map((age) => {
+          const index = game.legalActions.findIndex((a) => a.type === "achieve" && a.age === age);
+          const yours = pile(v, "achievements", "you", String(age)).count;
+          const theirs = pile(v, "achievements", "bot", String(age)).count;
+          const available = pile(v, "achievementPool", undefined, String(age)).count;
+          const label = [yours && `You ×${yours}`, theirs && `Atlas ×${theirs}`]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <button
+              type="button"
+              className={index >= 0 ? "can-claim" : ""}
+              disabled={busy || index < 0}
+              key={age}
+              onClick={() => send(index)}
+            >
+              <b>Age {age}</b>
+              <small>
+                {index >= 0
+                  ? "Claim"
+                  : available
+                    ? `${age * 5 * (yours + 1)} points`
+                    : label || "Removed"}
+              </small>
+              {available > 0 && label && <small>{label}</small>}
+            </button>
+          );
+        })}
+      </div>
+      <h3>Special achievements</h3>
+      {specials.map((id) => (
+        <div key={id} className="special">
+          <img src={`/art/${id}.webp`} alt="" />
+          <div>
+            <b>
+              {promptName(id)} ·{" "}
+              {v.store.specialPool.includes(id)
+                ? "Available"
+                : v.store.specials.you.includes(id)
+                  ? "You"
+                  : v.store.specials.bot.includes(id)
+                    ? "Atlas"
+                    : "Removed"}
+            </b>
+            <p>{goals[id]}</p>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean; hide: () => void }) {
+  const { cards } = useCards();
+  const [chosen, pick] = useState<string[]>([]);
+  const card = cards[q.prompt.split(".")[0]];
+  const count = q.min === q.max ? String(q.min) : `${q.min}–${q.max}`;
+  return (
+    <Modal title={card?.name ?? "Choose"} close={hide}>
+      {card?.effects.map((e) => (
+        <p key={e.text}>{e.text}</p>
+      ))}
+      <h3>{promptName(q.prompt)}</h3>
+      <p>
+        Select {count}
+        {q.ordered ? " in order" : ""}. {q.min === 0 && "You may skip."}
+      </p>
+      <div className="choices">
+        {q.options.map((o) => {
+          const [prefix, suffix] = o.id.split(":");
+          const id = suffix ?? prefix;
+          const c = Object.hasOwn(cards, id) ? cards[id] : null;
+          const pos = chosen.indexOf(o.id);
+          const label = c
+            ? c.name
+            : suffix && /^\d+$/.test(id)
+              ? `Card ${Number(id) + 1}`
+              : promptName(id);
+          return (
+            <button
+              type="button"
+              key={o.id}
+              aria-pressed={pos >= 0}
+              disabled={!o.enabled || busy}
+              onClick={() => pick(updatedSelection(q, chosen, o.id))}
+            >
+              {c && <img src={`/art/${id}.webp`} alt="" />}
+              <span>
+                {suffix && `${prefix === "bot" ? "Atlas" : promptName(prefix)} · `}
+                {label}
+                {c && (
+                  <small>
+                    Age {c.value} · {c.color}
+                  </small>
+                )}
+              </span>
+              {pos >= 0 && <b>{pos + 1}</b>}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className="gold"
+        disabled={busy || chosen.length < q.min || chosen.length > q.max}
+        onClick={() => send(0, chosen)}
+      >
+        {chosen.length === 0 && q.min === 0 ? "Skip" : "Confirm choice"}
+      </button>
+    </Modal>
+  );
+}
+function Player({ v, seat, show }: { v: View; seat: Seat; show: (panel: Panel) => void }) {
+  const c = useCards();
+  const counts = icons(v, seat, c);
+  const score = pile(v, "score", seat);
+  const mine = seat === "you";
+  const points = score.cards?.reduce((sum, id) => sum + c.cards[id].value, 0) ?? 0;
+  const name = mine ? "You" : "Atlas";
+  return (
+    <section className={`player ${mine ? "mine" : "opponent"}`} aria-label={`${name} board`}>
+      <div className="player-line">
+        <h2>
+          {mine ? <Crown /> : <Landmark />}
+          {name}
+        </h2>
+        <div className="totals">
+          {Object.entries(counts).map(([key, n]) => (
+            <span key={key}>
+              <SymbolIcon name={key} />
+              {n}
+            </span>
+          ))}
+        </div>
+        <div className="stats">
+          <span title="Hand size">
+            <Layers />
+            {pile(v, "hand", seat).count}
+          </span>
+          {mine ? (
+            <button type="button" onClick={() => show("score")} aria-label={`Score: ${points}`}>
+              <CircleStar />
+              {points} <span>points</span>
+            </button>
+          ) : (
+            <span title="Atlas’s score pile is hidden">
+              <CircleStar />
+              {score.count} <span>scored</span>
+            </span>
+          )}
+          <button type="button" title="Achievements" onClick={() => show("achievements")}>
+            <Trophy />
+            {achievementCount(v, seat)}/{v.store.target}
+          </button>
+        </div>
+      </div>
+      <div className="stacks">
+        {colors.map((color) => {
+          const p = board(v, seat, color);
+          const id = p.cards?.at(-1);
+          return id ? (
+            <button
+              key={color}
+              type="button"
+              className="stack"
+              aria-label={`${name} · ${c.cards[id].name}`}
+              onClick={() => show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay })}
+            >
+              <Face id={id} />
+              {p.count > 1 && (
+                <span className="depth">
+                  {p.attrs.splay && p.attrs.splay !== "none" ? p.attrs.splay : ""} <Layers />
+                  {p.count}
+                </span>
+              )}
+            </button>
+          ) : (
+            <div key={color} className={`slot ${color}`}>
+              <i />
+              {color}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Details({
+  panel,
+  game,
+  send,
+  close,
+  busy,
+}: {
+  panel: Inspect;
+  game: Game;
+  send: Send;
+  close: () => void;
+  busy: boolean;
+}) {
+  const c = useCards();
+  const { id, stack, splay } = panel;
+  const [current, focus] = useState(id);
+  const index = game.legalActions.findIndex((a) => "card" in a && a.card === current);
+  const action = game.legalActions[index];
+  const face = c.cards[current];
+  const feature = face.featured;
+  const dogma = action?.type === "dogma";
+  const ours = icons(game.view, "you", c)[feature] ?? 0;
+  const theirs = icons(game.view, "bot", c)[feature] ?? 0;
+  return (
+    <Modal title={stack ? `${promptName(face.color)} stack` : "Card details"} close={close}>
+      <Face id={current} full exposed={id !== current ? c.visible[splay ?? "none"] : undefined} />
+      {dogma && (
+        <p className="comparison">
+          <SymbolIcon name={feature} />
+          You {ours} · Atlas {theirs} <span>{ours > theirs ? "Demands apply" : "Atlas shares"}</span>
+        </p>
+      )}
+      {action && (
+        <button className="gold" type="button" disabled={busy} onClick={() => send(index)}>
+          {dogma ? "Activate dogma" : "Meld card"}
+        </button>
+      )}
+      {stack && stack.length > 1 && (
+        <>
+          <h3>
+            {splay && splay !== "none" ? `Splayed ${splay}` : "Unsplayed"} · {stack.length} cards
+          </h3>
+          <div className="choices">
+            {[...stack].reverse().map((card) => (
+              <button
+                type="button"
+                key={card}
+                aria-pressed={card === current}
+                onClick={() => focus(card)}
+              >
+                <img alt="" src={`/art/${card}.webp`} />
+                {c.cards[card].name} {card === id ? " · Top" : ""}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function Decks({ v, draw }: { v: View; draw?: Action }) {
+  const next = draw?.type === "draw" ? draw.age : Infinity;
+  const first = eras.find((a) => a >= next && pile(v, "deck", undefined, String(a)).count);
+  return (
+    <section className="decks" aria-label="Supply">
+      <span>Ages</span>
+      {eras.map((age) => {
+        const count = pile(v, "deck", undefined, String(age)).count;
+        return (
+          <div
+            key={age}
+            className={count ? (age === first ? "active" : "") : "empty"}
+            title={`Age ${age} · ${count} cards left`}
+          >
+            <strong>{age}</strong>
+            <small>×{count}</small>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+export function Table({ game, send, busy, menu, library, guide, start }: TableProps) {
+  const c = useCards();
+  const { view: v, legalActions: actions } = game;
+  const { turn } = v.store;
+  const setup = turn.phase === "setup";
+  const bot = needsBot(game);
+  const [panel, show] = useState<Panel>(null);
+  const [hidden, hide] = useState<number | null>(null);
+  const [review, reviewGame] = useState(false);
+  const hand = pile(v, "hand", "you").cards ?? [];
+  const draw = actions.find((a) => a.type === "draw");
+  const age = eras.find(
+    (age) => draw && age >= draw.age && pile(v, "deck", undefined, String(age)).count,
+  );
+  const canClaim = actions.some((a) => a.type === "achieve");
+  const q = actions[0]?.type === "answer" ? actions[0].choice : null;
+  const submit: Send = (index, selected) => {
+    show(null);
+    send(index, selected);
+  };
+  const close = () => show(null);
+  const outcome = v.status.winners.includes("you")
+    ? "You won"
+    : v.status.winners.length
+      ? "Atlas won"
+      : "Draw";
+  return (
+    <main className="table">
+      <header className="toolbar">
+        <button className="circle" type="button" aria-label="Main menu" title="Main menu" onClick={menu}>
+          <House />
+        </button>
+        <span className="wordmark">Innovation</span>
+        <div className="turn" role="status">
+          {v.status.finished
+            ? outcome
+            : setup
+              ? "Opening meld"
+              : q
+                ? "Your choice"
+                : bot
+                  ? "Atlas’s turn"
+                  : "Your turn"}
+          {!setup && !v.status.finished && (
+            <small>
+              Turn {turn.turnNumber} · {turn.actionsRemaining}{" "}
+              {turn.actionsRemaining === 1 ? "action" : "actions"}
+            </small>
+          )}
+        </div>
+        <div className="tool-group">
+          <button
+            className="circle"
+            type="button"
+            aria-label="Match history"
+            title="Match history"
+            onClick={() => show("history")}
+          >
+            <ScrollText />
+          </button>
+          <button
+            className="circle"
+            type="button"
+            aria-label="Card Library"
+            title="Card Library"
+            onClick={library}
+          >
+            <GalleryVerticalEnd />
+          </button>
+          <button
+            className="circle"
+            type="button"
+            aria-label="How to Play"
+            title="How to Play"
+            onClick={guide}
+          >
+            <BookOpen />
+          </button>
+          <Tools />
+        </div>
+      </header>
+      {setup ? (
+        <section className="opening">
+          <div className="edition">
+            <i />
+            Age 1<i />
+          </div>
+          <h1>{bot ? "Revealing cards…" : "Choose your first card"}</h1>
+          <p>
+            Both cards are chosen in secret. The card that comes first alphabetically starts the game.
+          </p>
+          <div className="openers">
+            {hand.map((id) => (
+              <button
+                className="opener"
+                type="button"
+                key={id}
+                aria-label={`Meld ${c.cards[id].name}`}
+                disabled={busy || bot}
+                onClick={() =>
+                  submit(actions.findIndex((a) => a.type === "initial_meld" && a.card === id))
+                }
+              >
+                <Face id={id} full />
+                <span className="gold">
+                  Meld {c.cards[id].name}
+                  <ChevronRight />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="playfield">
+          <Player v={v} seat="bot" show={show} />
+          <Decks v={v} draw={draw} />
+          <Player v={v} seat="you" show={show} />
+          <section className="hand">
+            <div className="hand-line">
+              <h3>Your hand · {hand.length}</h3>
+              <button type="button" onClick={() => show("history")}>
+                {game.history[0]} <ChevronRight size={14} />
+              </button>
+            </div>
+            <div className="hand-row">
+              <div className="hand-cards">
+                {hand.length ? (
+                  hand.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-label={`Inspect ${c.cards[id].name}`}
+                      onClick={() => show({ kind: "inspect", id })}
+                    >
+                      <Face id={id} />
+                    </button>
+                  ))
+                ) : (
+                  <p>Your hand is empty.</p>
+                )}
+              </div>
+              <div className="actions">
+                {v.status.finished ? (
+                  <button type="button" className="gold" onClick={() => reviewGame(false)}>
+                    View result
+                  </button>
+                ) : q ? (
+                  <button type="button" className="gold" onClick={() => hide(null)}>
+                    <Eye />
+                    Your choice
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="gold"
+                    disabled={!draw || busy}
+                    onClick={() => draw && submit(actions.indexOf(draw))}
+                  >
+                    <Plus />
+                    {bot ? "Atlas’s turn" : age ? `Draw · Age ${age}` : "End by draw"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={canClaim ? "can-claim" : ""}
+                  onClick={() => show("achievements")}
+                >
+                  <Trophy />
+                  {canClaim ? "Claim achievement" : "Achievements"}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+      {panel === "achievements" && (
+        <Modal title="Achievements" close={close}>
+          <AchievementList game={game} busy={busy} send={submit} />
+        </Modal>
+      )}
+      {panel === "history" && (
+        <Modal title="Match history" close={close}>
+          {game.history.length === 0 ? (
+            <p>Choose an opening card to begin.</p>
+          ) : (
+            <ol className="history">
+              {Object.entries(game.history).map(([ordinal, line]) => (
+                <li key={ordinal}>{line}</li>
+              ))}
+            </ol>
+          )}
+        </Modal>
+      )}
+      {panel === "score" && (
+        <Modal title="Your score pile" close={close}>
+          <p>
+            {achievementCount(v, "you")} achievements · {achievements(v, "you").length} standard ages
+          </p>
+          {pile(v, "score", "you").count ? (
+            <div className="gallery">
+              {pile(v, "score", "you").cards?.map((id) => (
+                <button key={id} type="button" onClick={() => show({ kind: "inspect", id })}>
+                  <Face id={id} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>You haven’t scored any cards yet.</p>
+          )}
+        </Modal>
+      )}
+      {panel && typeof panel === "object" && (
+        <Details game={game} panel={panel} close={close} busy={busy} send={submit} />
+      )}
+      {q && hidden !== game.streamSeq && (
+        <Choice key={game.streamSeq} q={q} send={submit} busy={busy} hide={() => hide(game.streamSeq)} />
+      )}
+      {v.status.finished && !review && (
+        <Modal title={outcome} close={() => reviewGame(true)}>
+          <div className="result">
+            <Sparkles />
+            <h3>{promptName(v.status.reason ?? "Game over")}</h3>
+            <p>
+              Achievements · You {achievementCount(v, "you")} · Atlas {achievementCount(v, "bot")}
+            </p>
+            <button type="button" className="gold" disabled={busy} onClick={start}>
+              New Game
+            </button>
+            <button type="button" onClick={menu}>
+              Main menu
+            </button>
+          </div>
+        </Modal>
+      )}
+    </main>
+  );
+}

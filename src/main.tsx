@@ -1,0 +1,128 @@
+import { useCallback, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Cards, Library } from "./cards";
+import { type Game, type Catalog, needsBot } from "./model";
+import { Guide, Menu, Modal, chime } from "./ui";
+import { Table } from "./table";
+import "./theme.css";
+import "./table.css";
+
+async function request<T>(route: string, data?: unknown): Promise<T> {
+  const response = await fetch(
+    `/api/${route}`,
+    data
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }
+      : {},
+  );
+  const json = await response.json();
+  if (!response.ok) throw new Error(json.message ?? "The game could not be loaded.");
+  return json;
+}
+function App() {
+  const [catalog, load] = useState<Catalog | null>(null);
+  const [game, setGame] = useState<Game | null>(null);
+  const [busy, working] = useState(true);
+  const [error, fail] = useState("");
+  const [screen, navigate] = useState<"library" | "guide" | null>(null);
+  const [table, play] = useState(location.hash === "#play");
+  function open(active: boolean) {
+    if (active !== table) location.hash = active ? "play" : "menu";
+    play(active);
+  }
+  const refresh = useCallback(async () => {
+    fail("");
+    working(true);
+    try {
+      const [cards, active] = await Promise.all([
+        request<Catalog>("catalog"),
+        request<Game | null>("game"),
+      ]);
+      load(cards);
+      setGame(active);
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      working(false);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const onHash = () => {
+      play(location.hash === "#play");
+      navigate(null);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [refresh]);
+  async function start() {
+    if (busy) return;
+    working(true);
+    try {
+      setGame(await request<Game>("new", {}));
+      open(true);
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      working(false);
+    }
+  }
+  const send = useCallback(
+    async (index: number, selected?: string[]) => {
+      if (!game || busy) return;
+      working(true);
+      try {
+        const next = await request<Game>("move", {
+          matchId: game.view.matchId,
+          seq: game.streamSeq,
+          index,
+          selected,
+        });
+        setGame(next);
+        if (index === -1 && !needsBot(next)) chime();
+      } catch (e) {
+        fail(String(e));
+      } finally {
+        working(false);
+      }
+    },
+    [game, busy],
+  );
+  useEffect(() => {
+    if (!game || !table || busy || error || screen || !needsBot(game)) return;
+    const timer = setTimeout(
+      () => void send(-1),
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 60 : 740,
+    );
+    return () => clearTimeout(timer);
+  }, [game, busy, table, error, screen, send]);
+  const shared = { busy, start, library: () => navigate("library"), guide: () => navigate("guide") };
+  return (
+    <Cards value={catalog}>
+      {catalog &&
+        (game && table ? (
+          <Table key={game.view.matchId} {...shared} game={game} send={send} menu={() => open(false)} />
+        ) : (
+          <Menu {...shared} game={game} resume={() => open(true)} />
+        ))}
+      {screen === "library" && <Library close={() => navigate(null)} />}
+      {screen === "guide" && <Guide close={() => navigate(null)} />}
+      {error && (
+        <Modal title="Game interrupted" close={refresh}>
+          <p>{error}</p>
+          <button className="gold" type="button" onClick={refresh}>
+            Refresh table
+          </button>
+        </Modal>
+      )}
+    </Cards>
+  );
+}
+document.addEventListener("click", (event) => {
+  if (
+    event.target instanceof Element &&
+    event.target.closest("button:not(:disabled):not([title*='sounds'])")
+  )
+    chime();
+});
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<App />);
