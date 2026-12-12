@@ -19,6 +19,8 @@
   --light: #cf95e0;
 }
 .face {
+  position: relative;
+  --edge: clamp(23px, 2.1vw, 34px);
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -52,7 +54,7 @@
 }
 .age {
   position: absolute;
-  left: 4%;
+  right: 4%;
   top: 0;
   min-width: 16%;
   background: var(--suit);
@@ -77,14 +79,39 @@
   overflow-wrap: anywhere;
   hyphens: auto;
 }
+/* Printed slots stay fixed on a face and on exposed edges of every layer. */
 .symbols {
-  display: flex;
-  align-items: center;
-  justify-content: space-evenly;
   flex: none;
-  padding: 2.1% 4%;
+  height: var(--edge);
+  margin-bottom: -3px;
+  pointer-events: none;
+}
+.symbols > span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--edge);
+  height: var(--edge);
+  font-size: calc(var(--edge) * 0.625);
+  z-index: 1;
+}
+.symbols [data-slot="topLeft"] {
+  top: 0;
+  left: 0;
   background: var(--suit);
-  font-size: clamp(16px, 11cqw, 32px);
+  border-bottom-right-radius: 9px;
+}
+.symbols [data-slot="bottomLeft"] {
+  bottom: 0;
+  left: 0;
+}
+.symbols [data-slot="bottomCenter"] {
+  bottom: 0;
+  left: calc(50% - var(--edge) / 2);
+}
+.symbols [data-slot="bottomRight"] {
+  bottom: 0;
+  right: 0;
 }
 .covered {
   opacity: 0.26;
@@ -106,9 +133,6 @@
 .symbol svg {
   width: 80%;
   height: 80%;
-}
-.symbols > span {
-  display: flex;
 }
 .symbol .details {
   stroke: #fff1cf;
@@ -161,9 +185,15 @@
   min-width: 12%;
   border-radius: 0 0 20px 20px;
 }
+.full {
+  --edge: 40px;
+}
 .full .symbols {
-  padding: 9px 5%;
-  font-size: clamp(18px, 7cqw, 26px);
+  order: 1;
+  margin-bottom: -5px;
+}
+:where(.full) .effects {
+  margin-top: 4px;
 }
 .effects {
   display: flex;
@@ -382,16 +412,99 @@ button.gold,
 .stats svg {
   width: 17px;
 }
-.stacks {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(6px, 1.3vw, 22px);
+.stacks,
+.stack-inspector {
+  --edge: clamp(19px, 1.9vw, 29px);
+  --step: calc(var(--edge) + 1px);
+  --height: clamp(110px, min(14vw, 17svh), 178px);
+  --minimum: 115px;
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(6px, 1vw, 16px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #8f7250 transparent;
+  padding: 4px 2px 6px;
+}
+.stack-inspector {
+  --edge: 26px;
+  --minimum: 170px;
+  --height: 132px;
+  margin: 8px 0;
+}
+:where(.stack-inspector) .spread {
+  width: min(100%, 300px);
+  margin: auto;
 }
 .stack,
 .slot {
   position: relative;
-  min-width: 0;
-  height: clamp(112px, min(14.5vw, 19svh), 190px);
+  flex: 1 0 auto;
+}
+.slot {
+  flex-basis: var(--minimum);
+  height: var(--height);
+}
+.spread {
+  --dx: 0px;
+  --dy: 0px;
+  --w: calc(var(--layers) * var(--dx));
+  --h: calc(var(--layers) * var(--dy));
+  min-width: calc(var(--minimum) + var(--w));
+  height: calc(var(--height) + var(--h));
+  display: block;
+  position: relative;
+  isolation: isolate;
+}
+.spread:is(.left, .right, .aslant) {
+  --dx: var(--step);
+}
+.spread:is(.up, .aslant) {
+  --dy: var(--step);
+}
+.layer {
+  position: absolute;
+  width: calc(100% - var(--w));
+  height: var(--height);
+  bottom: calc(var(--level) * var(--dy));
+  left: calc(var(--level) * var(--dx));
+  border-radius: 9px;
+}
+.left .layer {
+  left: auto;
+  right: calc(var(--level) * var(--dx));
+}
+.under {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--suit) 80%, var(--light)), var(--suit));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--light) 80%, transparent),
+    0 1px 5px #0e0a1caa;
+}
+.layer .face {
+  --edge: inherit;
+}
+.compact .stacks {
+  --height: clamp(80px, 11svh, 122px);
+}
+.hand-line .compact-toggle {
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 6px;
+  margin-left: auto;
+}
+.compact-toggle[aria-pressed="true"] {
+  color: var(--gold);
+}
+.compact-toggle::after {
+  content: "";
+  width: 21px;
+  height: 12px;
+  border: 1px solid #edc88285;
+  border-radius: 20px;
+  background: radial-gradient(circle at 5px 50%, #dbd3bc 3px, transparent 4px);
+}
+.compact-toggle[aria-pressed="true"]::after {
+  background: radial-gradient(circle at 15px 50%, #2b2034 3px, transparent 4px), var(--gold);
 }
 .slot {
   display: flex;
@@ -419,7 +532,9 @@ button.gold,
 .depth {
   position: absolute;
   top: 7px;
-  right: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -429,10 +544,6 @@ button.gold,
   border: 1px solid #e5c6976b;
   font-size: 11px;
   border-radius: 5px;
-}
-.depth svg {
-  width: 12px;
-  height: 12px;
 }
 .decks {
   display: flex;
@@ -627,9 +738,8 @@ button.gold,
     padding: 11px 0 0;
     width: min(93%, 130vh);
   }
-  .stack,
-  .slot {
-    height: max(105px, 17vh);
+  .stacks {
+    --height: max(105px, 16vh);
   }
   .player-line {
     margin-bottom: 5px;
@@ -734,11 +844,19 @@ button.gold,
     gap: 4px;
   }
   .stacks {
-    gap: 5px;
+    --minimum: clamp(48px, 12.5vw, 96px);
+    --height: clamp(92px, 20vw, 118px);
+    --edge: clamp(15px, 3.8vw, 22px);
+    gap: 4px;
   }
-  .stack,
-  .slot {
-    height: clamp(92px, 20vw, 120px);
+  .compact .stacks {
+    --height: 72px;
+  }
+  .layer {
+    border-radius: 5px;
+  }
+  .stacks .symbols {
+    margin-bottom: -2px;
   }
   .slot {
     font-size: 9px;
@@ -764,16 +882,15 @@ button.gold,
     font: 600 clamp(9px, 2.3vw, 14px) / 1.08 var(--serif);
     padding: 16px 1px 4px;
   }
-  .stacks .symbols {
-    font-size: clamp(9px, 2.35vw, 15px);
-    padding: 4px 0;
-  }
-  .depth {
+
+  .stacks .depth {
     font-size: 9px;
     padding: 2px;
     gap: 1px;
-    top: 4px;
+    top: 24px;
+    left: auto;
     right: 3px;
+    transform: none;
   }
   .depth svg {
     display: none;
@@ -841,9 +958,8 @@ button.gold,
   .opener .card-title {
     font-size: 20px;
   }
-  .opener .symbols {
-    padding: 6px;
-    font-size: 18px;
+  .opener .face {
+    --edge: 32px;
   }
   .opener .effects {
     font-size: 14px;

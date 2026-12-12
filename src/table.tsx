@@ -3,6 +3,7 @@ import {
   GalleryVerticalEnd,
   House,
   ScrollText,
+  PanelsTopLeft,
   Trophy,
   Crown,
   Layers,
@@ -14,7 +15,7 @@ import {
   Eye,
 } from "lucide-react";
 import { useState } from "react";
-import { Face, SymbolIcon, useCards } from "./cards";
+import { Face, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
   type Game,
@@ -176,7 +177,17 @@ function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean;
     </Modal>
   );
 }
-function Player({ v, seat, show }: { v: View; seat: Seat; show: (panel: Panel) => void }) {
+function Player({
+  v,
+  seat,
+  show,
+  compact,
+}: {
+  compact: boolean;
+  v: View;
+  seat: Seat;
+  show: (panel: Panel) => void;
+}) {
   const c = useCards();
   const counts = icons(v, seat, c);
   const score = pile(v, "score", seat);
@@ -190,9 +201,9 @@ function Player({ v, seat, show }: { v: View; seat: Seat; show: (panel: Panel) =
           {mine ? <Crown /> : <Landmark />}
           {name}
         </h2>
-        <div className="totals">
+        <div className="totals" title="Visible symbols">
           {Object.entries(counts).map(([key, n]) => (
-            <span key={key}>
+            <span key={key} data-icon={key}>
               <SymbolIcon name={key} />
               {n}
             </span>
@@ -223,22 +234,19 @@ function Player({ v, seat, show }: { v: View; seat: Seat; show: (panel: Panel) =
       <div className="stacks">
         {colors.map((color) => {
           const p = board(v, seat, color);
-          const id = p.cards?.at(-1);
+          const ids = p.cards ?? [];
+          const id = ids.at(-1);
           return id ? (
             <button
               key={color}
               type="button"
               className="stack"
+              data-color={color}
+              aria-description={`${ids.length} cards · ${p.attrs.splay ?? "none"}`}
               aria-label={`${name} · ${c.cards[id].name}`}
               onClick={() => show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay })}
             >
-              <Face id={id} />
-              {p.count > 1 && (
-                <span className="depth">
-                  {p.attrs.splay && p.attrs.splay !== "none" ? p.attrs.splay : ""} <Layers />
-                  {p.count}
-                </span>
-              )}
+              <Stack ids={ids} splay={p.attrs.splay} compact={compact} />
             </button>
           ) : (
             <div key={color} className={`slot ${color}`}>
@@ -294,6 +302,11 @@ function Details({
           <h3>
             {splay && splay !== "none" ? `Splayed ${splay}` : "Unsplayed"} · {stack.length} cards
           </h3>
+          {splay && splay !== "none" && (
+            <div className="stack-inspector">
+              <Stack ids={stack} splay={splay} />
+            </div>
+          )}
           <div className="choices">
             {[...stack].reverse().map((card) => (
               <button
@@ -342,6 +355,7 @@ export function Table({ game, send, busy, menu, library, guide, start }: TablePr
   const { turn } = v.store;
   const setup = turn.phase === "setup";
   const bot = needsBot(game);
+  const [compact, setCompact] = useState(() => localStorage.getItem("compact") === "on");
   const [panel, show] = useState<Panel>(null);
   const [hidden, hide] = useState<number | null>(null);
   const [review, reviewGame] = useState(false);
@@ -449,13 +463,25 @@ export function Table({ game, send, busy, menu, library, guide, start }: TablePr
           </div>
         </section>
       ) : (
-        <div className="playfield">
-          <Player v={v} seat="bot" show={show} />
+        <div className={`playfield ${compact ? "compact" : ""}`}>
+          <Player compact={compact} v={v} seat="bot" show={show} />
           <Decks v={v} draw={draw} />
-          <Player v={v} seat="you" show={show} />
+          <Player compact={compact} v={v} seat="you" show={show} />
           <section className="hand">
             <div className="hand-line">
               <h3>Your hand · {hand.length}</h3>
+              <button
+                type="button"
+                className="compact-toggle"
+                aria-pressed={compact}
+                onClick={() => {
+                  localStorage.setItem("compact", compact ? "off" : "on");
+                  setCompact(!compact);
+                }}
+              >
+                <PanelsTopLeft size={15} />
+                Compact view
+              </button>
               <button type="button" onClick={() => show("history")}>
                 {game.history[0]} <ChevronRight size={14} />
               </button>

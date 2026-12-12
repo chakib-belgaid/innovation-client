@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
-import { createContext, use, useState } from "react";
-import { type Catalog, colors, eras } from "./model";
+import { type CSSProperties, createContext, use, useState } from "react";
+import { type Card, type Catalog, exposedSlots, colors, eras } from "./model";
 import { Modal } from "./ui";
 
 export const Cards = createContext<Catalog | null>(null);
@@ -31,15 +31,73 @@ export function SymbolIcon({ name, motif }: { name: string; motif?: string }) {
     </span>
   );
 }
+function PrintedSlots({ slots, exposed }: { slots: Card["slots"]; exposed?: string[] }) {
+  return (
+    <span className="symbols">
+      {slots.map(({ slot, icon, motif }) => (
+        <span
+          data-slot={slot}
+          key={slot}
+          className={exposed && !exposed.includes(slot) ? "covered" : ""}
+        >
+          <SymbolIcon name={icon} motif={motif} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const arrows: Record<string, string> = { left: "←", right: "→", up: "↑", aslant: "↗" };
+export function Stack({
+  ids,
+  splay = "none",
+  compact = false,
+}: {
+  ids: string[];
+  splay?: string;
+  compact?: boolean;
+}) {
+  const c = useCards();
+  const n = ids.length - 1;
+  const top = ids[n];
+  const spread = n > 0 && splay !== "none" && !compact;
+  const direction = spread ? splay : "none";
+  return (
+    <span className={`spread ${direction}`} style={{ "--layers": spread ? n : 0 } as CSSProperties}>
+      {spread &&
+        ids.slice(0, -1).map((id, i) => (
+          <span
+            className={`layer under ${c.cards[id].color}`}
+            key={id}
+            style={{ "--level": i } as CSSProperties}
+            data-card={id}
+          >
+            <PrintedSlots slots={exposedSlots(c, id, splay, false)} />
+          </span>
+        ))}
+      <span className="layer top" data-card={top} style={{ "--level": spread ? n : 0 } as CSSProperties}>
+        <Face id={top} compact={compact} />
+        {n > 0 && (
+          <span className="depth" title={`${ids.length} cards · ${splay}`}>
+            {arrows[splay] ?? "▤"} {ids.length}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
 export function Face({
   id,
   full = false,
   lazy = false,
+  compact = false,
   exposed,
 }: {
   id: string;
   full?: boolean;
   lazy?: boolean;
+  compact?: boolean;
   exposed?: string[];
 }) {
   const card = useCards().cards[id];
@@ -50,13 +108,7 @@ export function Face({
         <b className="age">{card.value}</b>
         <span className="card-title">{card.name}</span>
       </span>
-      <span className="symbols">
-        {card.slots.map(({ slot, icon, motif }) => (
-          <span key={slot} className={exposed && !exposed.includes(slot) ? "covered" : ""}>
-            <SymbolIcon name={icon} motif={motif} />
-          </span>
-        ))}
-      </span>
+      {!compact && <PrintedSlots slots={card.slots} exposed={exposed} />}
       {full && (
         <span className="effects">
           {card.effects.map((effect) => (

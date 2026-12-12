@@ -86,15 +86,19 @@ export function achievements(v: View, seat: Seat) {
 export function achievementCount(v: View, seat: Seat) {
   return achievements(v, seat).reduce((n, p) => n + p.count, 0) + (v.store.specials[seat]?.length ?? 0);
 }
+/** Cards are bottom to top. Drawing and counting use exactly the same slot mask. */
+export function exposedSlots(catalog: Catalog, id: string, splay: string, top: boolean) {
+  const slots = catalog.cards[id].slots;
+  return top ? slots : slots.filter(({ slot }) => catalog.visible[splay]?.includes(slot));
+}
+
 export function icons(v: View, seat: Seat, catalog: Catalog) {
   const result: Record<string, number> = {};
   for (const color of colors) {
     const p = board(v, seat, color);
     p.cards?.forEach((id, i, ids) => {
-      for (const { icon, slot } of catalog.cards[id].slots) {
-        if (icon === "hex" || !icon) continue;
-        if (i === ids.length - 1 || catalog.visible[p.attrs.splay ?? "none"]?.includes(slot))
-          result[icon] = (result[icon] ?? 0) + 1;
+      for (const { icon } of exposedSlots(catalog, id, p.attrs.splay ?? "none", i === ids.length - 1)) {
+        if (icon && icon !== "hex") result[icon] = (result[icon] ?? 0) + 1;
       }
     });
   }

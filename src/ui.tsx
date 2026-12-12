@@ -302,8 +302,12 @@ export function Guide({ close }: { close: () => void }) {
           has fewer, demands apply to Atlas.
         </p>
         <p>
-          A splay exposes symbols on covered cards. Tap a stack to see its cards and the symbols they
-          contribute. The hexagonal motifs are decorative.
+          Splay left to reveal the right edge, right to reveal the left edge, or up to reveal the bottom
+          row. Aslant reveals both the left edge and the bottom row. Hexagons do not count.
+        </p>
+        <p>
+          Compact view hides the layers. Both views count the same visible symbols. Select any stack to
+          inspect its cards and see which symbols contribute.
         </p>
         <h3>Claim an achievement</h3>
         <p>
