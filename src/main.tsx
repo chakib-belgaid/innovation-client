@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Cards, Library } from "./cards";
 import { type Game, type Catalog, needsBot } from "./model";
 import { Guide, Menu, Modal, chime } from "./ui";
+import { type Entry, appendLog, restoreLog } from "./log";
 import { Table } from "./table";
 import "./theme.css";
 import "./table.css";
@@ -20,6 +21,7 @@ async function request<T>(route: string, data?: unknown): Promise<T> {
 }
 function App() {
   const [catalog, load] = useState<Catalog | null>(null);
+  const [entries, setEntries] = useState<Entry[]>([]);
   const [game, setGame] = useState<Game | null>(null);
   const [busy, working] = useState(true);
   const [error, fail] = useState("");
@@ -39,6 +41,7 @@ function App() {
       ]);
       load(cards);
       setGame(active);
+      setEntries(active ? restoreLog(active, cards) : []);
     } catch (e) {
       fail(String(e));
     } finally {
@@ -59,6 +62,7 @@ function App() {
     working(true);
     try {
       setGame(await request<Game>("new", {}));
+      setEntries([]);
       open(true);
     } catch (e) {
       fail(String(e));
@@ -68,7 +72,7 @@ function App() {
   }
   const send = useCallback(
     async (index: number, selected?: string[]) => {
-      if (!game || busy) return;
+      if (!game || !catalog || busy) return;
       working(true);
       try {
         const next = await request<Game>("move", {
@@ -77,6 +81,7 @@ function App() {
           index,
           selected,
         });
+        setEntries(appendLog(game, next, catalog, entries));
         setGame(next);
         if (index === -1 && !needsBot(next)) chime();
       } catch (e) {
@@ -85,7 +90,7 @@ function App() {
         working(false);
       }
     },
-    [game, busy],
+    [game, busy, entries, catalog],
   );
   useEffect(() => {
     if (!game || !table || busy || error || screen || !needsBot(game)) return;
@@ -100,7 +105,14 @@ function App() {
     <Cards value={catalog}>
       {catalog &&
         (game && table ? (
-          <Table key={game.view.matchId} {...shared} game={game} send={send} menu={() => open(false)} />
+          <Table
+            key={game.view.matchId}
+            {...shared}
+            game={game}
+            entries={entries}
+            send={send}
+            menu={() => open(false)}
+          />
         ) : (
           <Menu {...shared} game={game} resume={() => open(true)} />
         ))}

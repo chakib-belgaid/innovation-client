@@ -636,15 +636,6 @@ button.gold,
 .actions button {
   height: 48px;
 }
-.history {
-  padding: 0;
-  list-style: none;
-}
-.history li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 14px;
-}
 .comparison {
   margin-top: 16px;
   gap: 7px;

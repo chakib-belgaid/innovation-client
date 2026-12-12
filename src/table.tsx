@@ -36,10 +36,13 @@ import {
   updatedSelection,
   eras,
 } from "./model";
+import { Journal, Entries } from "./journal";
+import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
 
 type Send = (index: number, selected?: string[]) => void;
 type TableProps = {
+  entries: Entry[];
   game: Game;
   busy: boolean;
   send: Send;
@@ -349,7 +352,7 @@ function Decks({ v, draw }: { v: View; draw?: Action }) {
   );
 }
 
-export function Table({ game, send, busy, menu, library, guide, start }: TableProps) {
+export function Table({ game, entries, send, busy, menu, library, guide, start }: TableProps) {
   const c = useCards();
   const { view: v, legalActions: actions } = game;
   const { turn } = v.store;
@@ -463,78 +466,78 @@ export function Table({ game, send, busy, menu, library, guide, start }: TablePr
           </div>
         </section>
       ) : (
-        <div className={`playfield ${compact ? "compact" : ""}`}>
-          <Player compact={compact} v={v} seat="bot" show={show} />
-          <Decks v={v} draw={draw} />
-          <Player compact={compact} v={v} seat="you" show={show} />
-          <section className="hand">
-            <div className="hand-line">
-              <h3>Your hand · {hand.length}</h3>
-              <button
-                type="button"
-                className="compact-toggle"
-                aria-pressed={compact}
-                onClick={() => {
-                  localStorage.setItem("compact", compact ? "off" : "on");
-                  setCompact(!compact);
-                }}
-              >
-                <PanelsTopLeft size={15} />
-                Compact view
-              </button>
-              <button type="button" onClick={() => show("history")}>
-                {game.history[0]} <ChevronRight size={14} />
-              </button>
-            </div>
-            <div className="hand-row">
-              <div className="hand-cards">
-                {hand.length ? (
-                  hand.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-label={`Inspect ${c.cards[id].name}`}
-                      onClick={() => show({ kind: "inspect", id })}
-                    >
-                      <Face id={id} />
-                    </button>
-                  ))
-                ) : (
-                  <p>Your hand is empty.</p>
-                )}
-              </div>
-              <div className="actions">
-                {v.status.finished ? (
-                  <button type="button" className="gold" onClick={() => reviewGame(false)}>
-                    View result
-                  </button>
-                ) : q ? (
-                  <button type="button" className="gold" onClick={() => hide(null)}>
-                    <Eye />
-                    Your choice
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="gold"
-                    disabled={!draw || busy}
-                    onClick={() => draw && submit(actions.indexOf(draw))}
-                  >
-                    <Plus />
-                    {bot ? "Atlas’s turn" : age ? `Draw · Age ${age}` : "End by draw"}
-                  </button>
-                )}
+        <div className="match-layout">
+          <Journal entries={entries} open={() => show("history")} />
+          <div className={`playfield ${compact ? "compact" : ""}`}>
+            <Player compact={compact} v={v} seat="bot" show={show} />
+            <Decks v={v} draw={draw} />
+            <Player compact={compact} v={v} seat="you" show={show} />
+            <section className="hand">
+              <div className="hand-line">
+                <h3>Your hand · {hand.length}</h3>
                 <button
                   type="button"
-                  className={canClaim ? "can-claim" : ""}
-                  onClick={() => show("achievements")}
+                  className="compact-toggle"
+                  aria-pressed={compact}
+                  onClick={() => {
+                    localStorage.setItem("compact", compact ? "off" : "on");
+                    setCompact(!compact);
+                  }}
                 >
-                  <Trophy />
-                  {canClaim ? "Claim achievement" : "Achievements"}
+                  <PanelsTopLeft size={15} />
+                  Compact view
                 </button>
               </div>
-            </div>
-          </section>
+              <div className="hand-row">
+                <div className="hand-cards">
+                  {hand.length ? (
+                    hand.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-label={`Inspect ${c.cards[id].name}`}
+                        onClick={() => show({ kind: "inspect", id })}
+                      >
+                        <Face id={id} />
+                      </button>
+                    ))
+                  ) : (
+                    <p>Your hand is empty.</p>
+                  )}
+                </div>
+                <div className="actions">
+                  {v.status.finished ? (
+                    <button type="button" className="gold" onClick={() => reviewGame(false)}>
+                      View result
+                    </button>
+                  ) : q ? (
+                    <button type="button" className="gold" onClick={() => hide(null)}>
+                      <Eye />
+                      Your choice
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="gold"
+                      disabled={!draw || busy}
+                      onClick={() => draw && submit(actions.indexOf(draw))}
+                    >
+                      <Plus />
+                      {bot ? "Atlas’s turn" : age ? `Draw · Age ${age}` : "End by draw"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={canClaim ? "can-claim" : ""}
+                    onClick={() => show("achievements")}
+                  >
+                    <Trophy />
+                    {canClaim ? "Claim achievement" : "Achievements"}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       )}
       {panel === "achievements" && (
@@ -544,14 +547,10 @@ export function Table({ game, send, busy, menu, library, guide, start }: TablePr
       )}
       {panel === "history" && (
         <Modal title="Match history" close={close}>
-          {game.history.length === 0 ? (
+          {entries.length === 0 ? (
             <p>Choose an opening card to begin.</p>
           ) : (
-            <ol className="history">
-              {Object.entries(game.history).map(([ordinal, line]) => (
-                <li key={ordinal}>{line}</li>
-              ))}
-            </ol>
+            <Entries entries={entries} />
           )}
         </Modal>
       )}

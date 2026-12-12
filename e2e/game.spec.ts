@@ -85,6 +85,12 @@ for (const device of ["desktop", "phone"]) {
     await expect(first).toHaveAttribute("aria-label", id ?? "");
     await act(/^Meld /);
     let current = await act(/Draw · Age/);
+    const log = page.getByRole("log");
+    await expect(log).toContainText("You drew from Age");
+    await expect(log).toContainText("Atlas opened with");
+    const text = await log.innerText();
+    await page.reload();
+    await expect(log).toHaveText(text, { useInnerText: true });
     await capture(page, `${device}-board`);
     if (!current.legalActions.some((a) => a.type === "meld")) current = await act(/Draw · Age/);
     await get(/^Inspect /)
