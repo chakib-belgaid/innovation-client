@@ -1,5 +1,6 @@
 import { ChevronRight, Crown, Landmark, ScrollText } from "lucide-react";
 import type { Entry } from "./log";
+import type { View } from "./model";
 import "./journal.css";
 
 export function Entries({ entries }: { entries: Entry[] }) {
@@ -25,7 +26,21 @@ export function Entries({ entries }: { entries: Entry[] }) {
     </ol>
   );
 }
-export function Journal({ entries, open }: { entries: Entry[]; open: () => void }) {
+export function Journal({
+  entries,
+  pending,
+  open,
+}: {
+  entries: Entry[];
+  pending: View["pending"];
+  open: () => void;
+}) {
+  // A prompt belongs only to the current position. Never save it as an outcome.
+  const recent = entries.slice(0, 9);
+  if (pending && recent[0]) {
+    const hint = pending.own ? "Choose how to respond." : "Waiting for Atlas.";
+    recent[0] = { ...recent[0], details: [...recent[0].details, hint] };
+  }
   return (
     <aside className="journal" aria-label="Game log">
       <button type="button" className="journal-heading" onClick={open} aria-label="Open full game log">
@@ -40,7 +55,7 @@ export function Journal({ entries, open }: { entries: Entry[]; open: () => void 
         aria-label="Recent moves"
         aria-relevant="additions"
       >
-        <Entries entries={entries.slice(0, 9)} />
+        <Entries entries={recent} />
       </div>
     </aside>
   );

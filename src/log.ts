@@ -100,7 +100,6 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");
     if (notes.length) entry.details.push(`${s === "you" ? "You" : "Atlas"} · ${notes.join(", ")}`);
   }
-  if (b.pending) entry.details.push(b.pending.own ? "Choose how to respond." : "Waiting for Atlas.");
   if (b.status.finished) {
     const winners = b.status.winners;
     const winner = winners.includes("you") ? "You won" : winners.length ? "Atlas won" : "Draw";

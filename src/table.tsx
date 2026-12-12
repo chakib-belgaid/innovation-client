@@ -479,7 +479,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         </section>
       ) : (
         <div className="match-layout">
-          <Journal entries={entries} open={() => show("history")} />
+          <Journal entries={entries} pending={v.pending} open={() => show("history")} />
           <div className={`playfield ${compact ? "compact" : ""}`}>
             <Player compact={compact} v={v} seat="bot" show={show} />
             <Decks v={v} draw={draw} />
