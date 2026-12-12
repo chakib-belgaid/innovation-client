@@ -161,3 +161,46 @@ test("complete a live match with browser controls", async ({ page }) => {
   await capture(page, "result");
   console.log({ played: [...played], result: game.view.status, turn: game.view.store.turn.turnNumber });
 });
+
+test("previews show a blocked demand and an unshared regular effect", async ({ page }) => {
+  // A fixed public position keeps both icon comparisons reproducible despite shuffled deals.
+  const game: Game = {
+    version: 4,
+    streamSeq: 10,
+    resolution: null,
+    history: [],
+    legalActions: [
+      { type: "dogma", color: "purple", card: "B013" },
+      { type: "dogma", color: "yellow", card: "B004" },
+    ],
+    view: {
+      matchId: "preview",
+      viewer: "you",
+      seats: ["you", "bot"],
+      pending: null,
+      status: { finished: false, winners: [], reason: null },
+      piles: [
+        { zone: "board", seat: "you", key: "purple", count: 1, cards: ["B013"], attrs: {} },
+        { zone: "board", seat: "you", key: "yellow", count: 1, cards: ["B004"], attrs: {} },
+        { zone: "board", seat: "bot", key: "green", count: 1, cards: ["B008"], attrs: {} },
+      ],
+      store: {
+        turn: { phase: "playing", turnNumber: 3, actionsRemaining: 2, active: 0 },
+        target: 6,
+        specials: { you: [], bot: [] },
+        specialPool: [],
+        meldCommitted: { you: false, bot: false },
+      },
+    },
+  };
+  await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/#play");
+  await button(page, "You · City States").click();
+  await expect(page.getByText("No dogma effects")).toBeVisible();
+  await capture(page, "preview-demand");
+  await button(page, "Close").click();
+  await button(page, "You · Agriculture").click();
+  await expect(page.getByText("Only you")).toBeVisible();
+  await capture(page, "preview-regular");
+});

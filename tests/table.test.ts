@@ -6,6 +6,7 @@ import {
   icons,
   updatedSelection,
   achievementCount,
+  dogmaPreview,
 } from "../src/model";
 
 const options: Prompt = {
@@ -50,4 +51,17 @@ test("only exposed symbols count, with both standard and special achievements", 
   } as unknown as Catalog;
   expect(icons(view, "you", catalog)).toEqual({ castle: 2 });
   expect(achievementCount(view, "you")).toBe(3);
+});
+
+test("dogma previews respect the effect kinds, including ties", () => {
+  const demand = { kind: "demand", text: "" };
+  const regular = { kind: "non_demand", text: "" };
+  expect(dogmaPreview([demand], 3, 2)).toBe("Demands apply");
+  expect(dogmaPreview([regular], 3, 2)).toBe("Only you");
+  expect(dogmaPreview([demand, regular], 3, 2)).toBe("Demands apply");
+  for (const atlas of [2, 3]) {
+    expect(dogmaPreview([demand], 2, atlas)).toBe("No dogma effects");
+    expect(dogmaPreview([regular], 2, atlas)).toBe("Atlas shares");
+    expect(dogmaPreview([demand, regular], 2, atlas)).toBe("Atlas shares");
+  }
 });

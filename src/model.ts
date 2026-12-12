@@ -112,3 +112,10 @@ export function updatedSelection(choice: Prompt, selected: string[], id: string)
   if (choice.max === 1) return [id];
   return selected.length < choice.max ? [...selected, id] : selected;
 }
+
+export function dogmaPreview(effects: Card["effects"], ours: number, theirs: number) {
+  if (ours > theirs) {
+    return effects.some((e) => e.kind === "demand") ? "Demands apply" : "Only you";
+  }
+  return effects.some((e) => e.kind === "non_demand") ? "Atlas shares" : "No dogma effects";
+}

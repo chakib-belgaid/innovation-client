@@ -25,6 +25,7 @@ import {
   colors,
   board,
   icons,
+  dogmaPreview,
   pile,
   achievements,
   achievementCount,
@@ -280,7 +281,7 @@ function Details({
       {dogma && (
         <p className="comparison">
           <SymbolIcon name={feature} />
-          You {ours} · Atlas {theirs} <span>{ours > theirs ? "Demands apply" : "Atlas shares"}</span>
+          You {ours} · Atlas {theirs} <span>{dogmaPreview(face.effects, ours, theirs)}</span>
         </p>
       )}
       {action && (
