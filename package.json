@@ -1,6 +1,23 @@
 {
   "name": "innovation-web",
   "version": "0.8.0",
+  "license": "GPL-3.0-only",
+  "description": "Browser client for Innovation Ultimate — 2–4 player matches with bots or friends, all five expansions, animated layered themes, and synthesized Web Audio.",
+  "keywords": [
+    "board-game",
+    "card-game",
+    "innovation",
+    "multiplayer",
+    "typescript",
+    "react",
+    "bun",
+    "sqlite",
+    "web-audio"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chakib-belgaid/innovation-web.git"
+  },
   "private": true,
   "type": "module",
   "scripts": {
