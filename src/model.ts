@@ -75,7 +75,18 @@ export type Snapshot = {
   streamSeq: number;
   resolution: { resolutionId: string; choiceIndex: number } | null;
 };
-export type Game = Snapshot & { history: string[]; extensions?: Extension[] };
+/** "open" is an invited seat that nobody has claimed yet. */
+export type Player = { name: string; kind: "human" | "bot" | "open" };
+export type Game = Snapshot & {
+  history: string[];
+  extensions?: Extension[];
+  /** Names from the viewer's perspective: the viewer is always "You". */
+  players?: Partial<Record<Seat, Player>>;
+  /** Unclaimed invite links, sent only to the host. */
+  invites?: Partial<Record<Seat, string>>;
+  /** Moves made at this table, so a browser can tell when it missed some. */
+  moves?: number;
+};
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 
 export function pile(v: View, zone: string, seat?: Seat, key?: string): Pile {
@@ -129,9 +140,9 @@ export function bonusPoints(v: View, seat: Seat, catalog: Catalog) {
   return values.length ? Math.max(...values) + values.length - 1 : 0;
 }
 export function yourPoints(v: View, c: Catalog) {
-  return (pile(v, "score", "you").cards ?? []).reduce(
+  return (pile(v, "score", v.viewer).cards ?? []).reduce(
     (sum, id) => sum + c.cards[id].value,
-    bonusPoints(v, "you", c),
+    bonusPoints(v, v.viewer, c),
   );
 }
 export function supply(v: View, age: number) {
@@ -155,6 +166,17 @@ export function opponents(v: View) {
 export function needsBot(g: Snapshot) {
   return !g.view.status.finished && g.legalActions.length === 0;
 }
+export function nameOf(g: Game, seat: Seat) {
+  return g.players?.[seat]?.name ?? (seat === g.view.viewer ? "You" : playerName[seat]);
+}
+/** Whoever has this table open may advance a bot. A person's move must come from that person. */
+export function botTurn(g: Game) {
+  return needsBot(g) && (g.players?.[actingSeat(g.view)]?.kind ?? "bot") === "bot";
+}
+/** Other people sit at this table, so their moves must reach this browser. */
+export function shared(g: Game) {
+  return Object.entries(g.players ?? {}).some(([seat, p]) => seat !== g.view.viewer && p.kind !== "bot");
+}
 export function promptName(id: string) {
   return (id.split(".").at(-1) ?? id).replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 }
@@ -169,7 +191,7 @@ export function dogmaPreview(
   effects: Card["effects"],
   ours: number,
   theirs: number,
-  other: Seat = "bot",
+  other = playerName.bot,
   multiple = false,
 ) {
   if (ours > theirs) {
@@ -180,6 +202,6 @@ export function dogmaPreview(
         : "Only you";
   }
   return effects.some((e) => e.kind === "non_demand" || e.kind === "echo")
-    ? `${playerName[other]} shares`
+    ? `${other} shares`
     : "No dogma effects";
 }

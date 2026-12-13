@@ -13,12 +13,14 @@ import {
   ChevronRight,
   Sparkles,
   Eye,
+  UserPlus,
 } from "lucide-react";
 import { useState } from "react";
 import { Face, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
-  playerName,
+  nameOf,
+  botTurn,
   actingSeat,
   opponents,
   seatOrder,
@@ -46,6 +48,7 @@ import {
 } from "./model";
 import { Emblem } from "./players";
 import { Journal, Entries } from "./journal";
+import { Invites } from "./invite";
 import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
 
@@ -55,13 +58,14 @@ type TableProps = {
   game: Game;
   busy: boolean;
   send: Send;
+  fill: (seat: Seat) => void;
   menu: () => void;
   library: () => void;
   guide: () => void;
   start: () => void;
 };
 type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string };
-type Panel = Inspect | "history" | "achievements" | "score" | "forecast" | null;
+type Panel = Inspect | "history" | "achievements" | "score" | "forecast" | "invites" | null;
 const goals: Record<Special, string> = {
   empire: "Show at least three each of castles, crowns, leaves, bulbs, factories and clocks.",
   monument: "Have a demand effect on at least four top cards.",
@@ -72,7 +76,7 @@ const goals: Record<Special, string> = {
 function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: boolean }) {
   const v = game.view;
   const catalog = useCards();
-  const secrets = (pile(v, "safe", "you").backs ?? []).map((back, fromSafeIndex) => ({
+  const secrets = (pile(v, "safe", v.viewer).backs ?? []).map((back, fromSafeIndex) => ({
     ...back,
     fromSafeIndex,
   }));
@@ -93,12 +97,12 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
           const index = game.legalActions.findIndex(
             (a) => a.type === "achieve" && a.age === age && a.fromSafeIndex === undefined,
           );
-          const yours = pile(v, "achievements", "you", String(age)).count;
+          const yours = pile(v, "achievements", v.viewer, String(age)).count;
           const available = pile(v, "achievementPool", undefined, String(age)).count;
           const label = v.seats
             .flatMap((seat) => {
               const count = pile(v, "achievements", seat, String(age)).count;
-              return count ? [`${playerName[seat]} ×${count}`] : [];
+              return count ? [`${nameOf(game, seat)} ×${count}`] : [];
             })
             .join(" · ");
           return (
@@ -163,7 +167,7 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
                     {owner ? (
                       <>
                         <Emblem seat={owner} />
-                        {playerName[owner]}
+                        {nameOf(game, owner)}
                       </>
                     ) : v.store.specialPool.includes(id) ? (
                       "Available"
@@ -184,7 +188,19 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
     </>
   );
 }
-function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean; hide: () => void }) {
+function Choice({
+  q,
+  send,
+  busy,
+  hide,
+  game,
+}: {
+  q: Prompt;
+  send: Send;
+  busy: boolean;
+  hide: () => void;
+  game: Game;
+}) {
   const { cards } = useCards();
   const [chosen, pick] = useState<string[]>([]);
   const card = cards[q.prompt.split(".")[0]];
@@ -203,7 +219,7 @@ function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean;
         {q.options.map((o) => {
           const [prefix, suffix] = o.id.split(":");
           const seat = seatOrder.find((s) => s === prefix);
-          const name = seat ? playerName[seat] : promptName(prefix);
+          const name = seat ? nameOf(game, seat) : promptName(prefix);
           const id = suffix ?? prefix;
           const c = Object.hasOwn(cards, id) ? cards[id] : null;
           const pos = chosen.indexOf(o.id);
@@ -254,9 +270,11 @@ function Player({
   v,
   enabled,
   seat,
+  name,
   show,
   compact,
 }: {
+  name: string;
   compact: boolean;
   enabled?: Extension[];
   v: View;
@@ -266,11 +284,10 @@ function Player({
   const c = useCards();
   const counts = icons(v, seat, c);
   const score = pile(v, "score", seat);
-  const mine = seat === "you";
+  const mine = seat === v.viewer;
   const points = mine ? yourPoints(v, c) : 0;
   const safe = pile(v, "safe", seat);
   const forecast = pile(v, "forecast", seat);
-  const name = playerName[seat];
   return (
     <section
       data-player={seat}
@@ -400,7 +417,7 @@ function Details({
   const face = c.cards[current];
   const feature = face.featured;
   const dogma = action?.type === "dogma";
-  const ours = icons(game.view, "you", c)[feature] ?? 0;
+  const ours = icons(game.view, game.view.viewer, c)[feature] ?? 0;
   const rivals = opponents(game.view);
   return (
     <Modal title={stack ? `${promptName(face.color)} stack` : "Card details"} close={close}>
@@ -411,8 +428,10 @@ function Details({
           return (
             <p className="comparison" data-player={other} key={other}>
               <SymbolIcon name={feature} />
-              You {ours} · {playerName[other]} {theirs}{" "}
-              <span>{dogmaPreview(face.effects, ours, theirs, other, rivals.length > 1)}</span>
+              You {ours} · {nameOf(game, other)} {theirs}{" "}
+              <span>
+                {dogmaPreview(face.effects, ours, theirs, nameOf(game, other), rivals.length > 1)}
+              </span>
             </p>
           );
         })}
@@ -474,28 +493,34 @@ function Decks({ v, draw }: { v: View; draw?: Action }) {
   );
 }
 
-export function Table({ game, entries, send, busy, menu, library, guide, start }: TableProps) {
+export function Table({ game, entries, send, fill, busy, menu, library, guide, start }: TableProps) {
   const c = useCards();
   const { view: v, legalActions: actions } = game;
   const { turn } = v.store;
   const setup = turn.phase === "setup";
   const bot = needsBot(game);
   const actor = actingSeat(v);
-  const botStatus = v.pending ? `${playerName[actor]}’s choice` : `${playerName[actor]}’s turn`;
-  const rivals = v.seats.filter((s) => s !== "you");
+  const name = (seat: Seat) => nameOf(game, seat);
+  const absent = game.players?.[actor]?.kind === "open";
+  const botStatus = absent
+    ? `Waiting for ${name(actor)} to join`
+    : v.pending
+      ? `${name(actor)}’s choice`
+      : `${name(actor)}’s turn`;
+  const rivals = v.seats.filter((s) => s !== v.viewer);
   // A manual selection stays visible for this turn. Otherwise follow whichever bot acts next.
   const [inspection, inspect] = useState<{ seat: Seat; turn: number } | null>(null);
   const focused =
     inspection?.turn === turn.turnNumber
       ? inspection.seat
-      : actor !== "you"
+      : actor !== v.viewer
         ? actor
-        : (entries.find((e) => e.seat !== "you")?.seat ?? rivals[0]);
+        : (entries.find((e) => e.seat !== v.viewer)?.seat ?? rivals[0]);
   const [compact, setCompact] = useState(() => localStorage.getItem("compact") === "on");
   const [panel, show] = useState<Panel>(null);
   const [hidden, hide] = useState<number | null>(null);
   const [review, reviewGame] = useState(false);
-  const hand = pile(v, "hand", "you").cards ?? [];
+  const hand = pile(v, "hand", v.viewer).cards ?? [];
   const draw = actions.find((a) => a.type === "draw");
   const age = eras.find((age) => draw && age >= draw.age && supply(v, age));
   const canClaim = actions.some((a) => a.type === "achieve");
@@ -505,9 +530,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
     send(index, selected);
   };
   const close = () => show(null);
-  const outcome = v.status.winners.length
-    ? `${v.status.winners.map((seat) => playerName[seat]).join(" & ")} won`
-    : "Draw";
+  const outcome = v.status.winners.length ? `${v.status.winners.map(name).join(" & ")} won` : "Draw";
   return (
     <main className="table">
       <header className="toolbar">
@@ -533,6 +556,17 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
           )}
         </div>
         <div className="tool-group">
+          {game.invites && !setup && (
+            <button
+              className="circle"
+              type="button"
+              aria-label="Invite friends"
+              title="Invite friends"
+              onClick={() => show("invites")}
+            >
+              <UserPlus />
+            </button>
+          )}
           <button
             className="circle"
             type="button"
@@ -572,10 +606,13 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
             </span>
             <i />
           </div>
-          <h1>{bot ? "Revealing cards…" : "Choose your first card"}</h1>
+          <h1>
+            {!bot ? "Choose your first card" : botTurn(game) ? "Revealing cards…" : `${botStatus}…`}
+          </h1>
           <p>
             All {v.seats.length} players choose in secret. The first card alphabetically starts the game.
           </p>
+          <Invites game={game} busy={busy} fill={fill} />
           <div className="openers">
             {hand.map((id) => (
               <button
@@ -600,7 +637,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         </section>
       ) : (
         <div className="match-layout">
-          <Journal entries={entries} pending={v.pending} open={() => show("history")} />
+          <Journal entries={entries} pending={v.pending} name={name} open={() => show("history")} />
           <div className={`playfield ${compact ? "compact" : ""}`}>
             <div className="opponent-area">
               {rivals.length > 1 && (
@@ -610,12 +647,12 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
                       key={seat}
                       type="button"
                       data-player={seat}
-                      aria-label={`View ${playerName[seat]}’s board`}
+                      aria-label={`View ${name(seat)}’s board`}
                       aria-pressed={focused === seat}
                       onClick={() => inspect({ seat, turn: turn.turnNumber })}
                     >
                       <Emblem seat={seat} />
-                      {playerName[seat]}
+                      {name(seat)}
                       <span data-stat="trophy">
                         <Trophy aria-hidden="true" />
                         {v.store.eliminated?.includes(seat) ? "Out" : achievementCount(v, seat)}
@@ -630,11 +667,19 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
                 compact={compact}
                 v={v}
                 seat={focused}
+                name={name(focused)}
                 show={show}
               />
             </div>
             <Decks v={v} draw={draw} />
-            <Player enabled={game.extensions} compact={compact} v={v} seat="you" show={show} />
+            <Player
+              enabled={game.extensions}
+              compact={compact}
+              v={v}
+              seat={v.viewer}
+              name={name(v.viewer)}
+              show={show}
+            />
             <section className="hand">
               <div className="hand-line">
                 <h3>Your hand · {hand.length}</h3>
@@ -709,6 +754,11 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
           <AchievementList game={game} busy={busy} send={submit} />
         </Modal>
       )}
+      {panel === "invites" && (
+        <Modal title="Invite friends" close={close}>
+          <Invites game={game} busy={busy} fill={fill} />
+        </Modal>
+      )}
       {panel === "history" && (
         <Modal title="Match history" close={close}>
           {entries.length === 0 ? (
@@ -721,9 +771,9 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
       {panel === "forecast" && (
         <Modal title="Your Forecast" close={close}>
           <p>When you meld a card, a forecast card of the same or a lower value can enter play.</p>
-          {pile(v, "forecast", "you").count ? (
+          {pile(v, "forecast", v.viewer).count ? (
             <div className="gallery">
-              {pile(v, "forecast", "you").cards?.map((id) => (
+              {pile(v, "forecast", v.viewer).cards?.map((id) => (
                 <button type="button" key={id} onClick={() => show({ kind: "inspect", id })}>
                   <Face id={id} />
                 </button>
@@ -737,16 +787,18 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
       {panel === "score" && (
         <Modal title="Your score pile" close={close}>
           <p>
-            {achievementCount(v, "you")} achievements · {achievements(v, "you").length} standard ages
+            {achievementCount(v, v.viewer)} achievements · {achievements(v, v.viewer).length} standard
+            ages
           </p>
           {game.extensions?.includes("echoes") && (
             <p>
-              {yourPoints(v, c)} total points including {bonusPoints(v, "you", c)} from visible bonuses.
+              {yourPoints(v, c)} total points including {bonusPoints(v, v.viewer, c)} from visible
+              bonuses.
             </p>
           )}
-          {pile(v, "score", "you").count ? (
+          {pile(v, "score", v.viewer).count ? (
             <div className="gallery">
-              {pile(v, "score", "you").cards?.map((id) => (
+              {pile(v, "score", v.viewer).cards?.map((id) => (
                 <button key={id} type="button" onClick={() => show({ kind: "inspect", id })}>
                   <Face id={id} />
                 </button>
@@ -761,7 +813,14 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         <Details game={game} panel={panel} close={close} busy={busy} send={submit} />
       )}
       {q && hidden !== game.streamSeq && (
-        <Choice key={game.streamSeq} q={q} send={submit} busy={busy} hide={() => hide(game.streamSeq)} />
+        <Choice
+          key={game.streamSeq}
+          game={game}
+          q={q}
+          send={submit}
+          busy={busy}
+          hide={() => hide(game.streamSeq)}
+        />
       )}
       {v.status.finished && !review && (
         <Modal title={outcome} close={() => reviewGame(true)}>
@@ -769,8 +828,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
             <Sparkles />
             <h3>{promptName(v.status.reason ?? "Game over")}</h3>
             <p>
-              Achievements ·{" "}
-              {v.seats.map((s) => `${playerName[s]} ${achievementCount(v, s)}`).join(" · ")}
+              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s)}`).join(" · ")}
             </p>
             <button type="button" className="gold" disabled={busy} onClick={start}>
               New Game

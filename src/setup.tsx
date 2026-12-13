@@ -2,6 +2,7 @@ import { Check, Layers, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useCards } from "./cards";
 import { Emblem } from "./players";
+import { NameField, rememberName, savedName } from "./invite";
 import { playerName, seatOrder, extensions, promptName, type Extension, type Game } from "./model";
 import { Modal } from "./ui";
 import "./setup.css";
@@ -19,11 +20,15 @@ export function NewGame({
 }: {
   game: Game | null;
   busy: boolean;
-  start: (enabled: Extension[], players: number) => void;
+  start: (enabled: Extension[], players: number, friends: number, name: string) => void;
   close: () => void;
 }) {
   const { sets, maxPlayers = 2 } = useCards();
   const [players, setPlayers] = useState(game?.view.seats.length ?? 2);
+  const [invited, invite] = useState(0);
+  const friends = Math.min(invited, players - 1);
+  const bots = players - 1 - friends;
+  const [name, setName] = useState(savedName);
   const saved = game && !game.view.status.finished;
   const [picked, select] = useState<Extension[]>(game?.extensions ?? []);
   const enabled = extensions.filter((id) => picked.includes(id));
@@ -56,16 +61,46 @@ export function NewGame({
               </fieldset>
             </div>
             <div className="lineup" aria-live="polite">
-              {seatOrder.slice(0, players).map((seat) => (
+              {seatOrder.slice(0, players).map((seat, i) => (
                 <span key={seat} data-player={seat}>
                   <Emblem seat={seat} />
-                  {playerName[seat]}
+                  {i > 0 && i <= friends ? `Friend ${i}` : playerName[seat]}
                 </span>
               ))}
               <small>
-                {players - 1} {players === 2 ? "bot" : "bots"}
+                {[
+                  friends && `${friends} ${friends === 1 ? "friend" : "friends"}`,
+                  bots && `${bots} ${bots === 1 ? "bot" : "bots"}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </small>
             </div>
+            <div className="player-count">
+              <strong>Friends</strong>
+              <fieldset className="seat-picker" aria-label="Friends to invite">
+                {[0, 1, 2, 3].slice(0, players).map((n) => (
+                  <button
+                    type="button"
+                    aria-label={`${n} ${n === 1 ? "friend" : "friends"}`}
+                    aria-pressed={friends === n}
+                    key={n}
+                    disabled={busy}
+                    onClick={() => invite(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+            {friends > 0 && (
+              <>
+                <NameField value={name} change={setName} />
+                <p className="invite-note">
+                  After the deal you get one invite link per friend. Bots take the other seats.
+                </p>
+              </>
+            )}
           </div>
         )}
         <div className="base-line">
@@ -115,7 +150,15 @@ export function NewGame({
           <span>{count} cards</span>
         </div>
         {saved && <p className="replace-note">Starting a new game will replace your saved match.</p>}
-        <button type="button" className="gold" disabled={busy} onClick={() => start(enabled, players)}>
+        <button
+          type="button"
+          className="gold"
+          disabled={busy || (friends > 0 && !name.trim())}
+          onClick={() => {
+            if (friends) rememberName(name);
+            start(enabled, players, friends, name.trim());
+          }}
+        >
           {saved ? <RotateCcw /> : <Play fill="currentColor" />}
           {busy ? "Dealing…" : saved ? "Replace game" : "Start game"}
         </button>

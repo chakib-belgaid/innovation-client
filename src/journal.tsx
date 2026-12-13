@@ -1,7 +1,7 @@
 import { ChevronRight, ScrollText } from "lucide-react";
 import type { Entry } from "./log";
 import { Emblem } from "./players";
-import { playerName, type View } from "./model";
+import type { Seat, View } from "./model";
 import "./journal.css";
 
 export function Entries({ entries }: { entries: Entry[] }) {
@@ -31,15 +31,17 @@ export function Journal({
   entries,
   pending,
   open,
+  name,
 }: {
   entries: Entry[];
   pending: View["pending"];
   open: () => void;
+  name: (seat: Seat) => string;
 }) {
   // A prompt belongs only to the current position. Never save it as an outcome.
   const recent = entries.slice(0, 9);
   if (pending && recent[0]) {
-    const hint = pending.own ? "Choose how to respond." : `Waiting for ${playerName[pending.seat]}.`;
+    const hint = pending.own ? "Choose how to respond." : `Waiting for ${name(pending.seat)}.`;
     recent[0] = { ...recent[0], details: [...recent[0].details, hint] };
   }
   return (

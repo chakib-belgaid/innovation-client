@@ -1,0 +1,138 @@
+import type { Seat, Snapshot } from "../src/model";
+
+type Match = {
+  seats: Seat[];
+  codes: Record<string, Seat>;
+  hands: Record<string, string[]>;
+  active: number;
+  version: number;
+  seq: number;
+  drawn: number;
+  boards: Record<string, string[]>;
+  committed: Record<string, boolean>;
+};
+
+/**
+ * A stand-in for the engine HTTP API with the same seat tokens and per-seat projections.
+ * Each turn has one action: draw a card, which only its owner can see. Ten draws end the game.
+ * With an opening, every seat first melds one of two cards in secret, as in the real setup.
+ */
+export function fakeEngine({ opening = false } = {}) {
+  const matches = new Map<string, Match>();
+  const tokens = new Map<string, { matchId: string; seat: Seat }>();
+  const random = () => crypto.randomUUID().replaceAll("-", "");
+  function snapshot(matchId: string, viewer: Seat): Snapshot {
+    const m = matches.get(matchId) as Match;
+    const finished = m.drawn >= 10;
+    const setup = m.seats.some((seat) => !m.committed[seat]);
+    const mine = !finished && !setup && m.seats[m.active] === viewer;
+    const legalActions: Snapshot["legalActions"] = setup
+      ? m.committed[viewer]
+        ? []
+        : m.hands[viewer].map((card) => ({ type: "initial_meld", card }))
+      : mine
+        ? [{ type: "draw", age: 1 }]
+        : [];
+    return {
+      version: m.version,
+      streamSeq: m.seq,
+      resolution: null,
+      legalActions,
+      view: {
+        matchId,
+        viewer,
+        seats: m.seats,
+        pending: null,
+        status: { finished, winners: finished ? [m.seats[0]] : [], reason: finished ? "score" : null },
+        piles: m.seats.flatMap((seat) => [
+          {
+            zone: "hand",
+            seat,
+            count: m.hands[seat].length,
+            ...(seat === viewer ? { cards: m.hands[seat] } : {}),
+            attrs: {},
+          },
+          ...(setup || !m.boards[seat].length
+            ? []
+            : [{ zone: "board", seat, key: "red", count: 1, cards: m.boards[seat], attrs: {} }]),
+        ]),
+        store: {
+          turn: {
+            phase: setup ? "setup" : "playing",
+            active: m.active,
+            actionsRemaining: 1,
+            turnNumber: m.drawn + 1,
+          },
+          target: 6,
+          specials: { you: [], bot: [] },
+          specialPool: [],
+          meldCommitted: m.committed as Snapshot["view"]["store"]["meldCommitted"],
+        },
+      },
+    };
+  }
+  const fail = (status: number, code: string) => Response.json({ error: { code } }, { status });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+      if (parts[0] !== "matches") return fail(404, "NOT_FOUND");
+      const body = req.method === "POST" ? await req.json() : null;
+      if (parts.length === 1) {
+        const matchId = random();
+        const codes = Object.fromEntries(body.seats.map((seat: Seat) => [random(), seat]));
+        let dealt = 20;
+        const deal = () => `B${String(++dealt).padStart(3, "0")}`;
+        const hands = Object.fromEntries(
+          body.seats.map((seat: Seat) => [seat, opening ? [deal(), deal()] : []]),
+        );
+        matches.set(matchId, {
+          seats: body.seats,
+          codes,
+          hands,
+          active: 0,
+          version: 1,
+          seq: 1,
+          drawn: 0,
+          boards: Object.fromEntries(body.seats.map((seat: Seat) => [seat, []])),
+          committed: Object.fromEntries(body.seats.map((seat: Seat) => [seat, !opening])),
+        });
+        const joinCodes = Object.fromEntries(Object.entries(codes).map(([code, seat]) => [seat, code]));
+        return Response.json({ matchId, joinCodes });
+      }
+      const match = matches.get(parts[1]);
+      if (!match) return fail(404, "NO_MATCH");
+      if (parts[2] === "join") {
+        const seat = match.codes[body.joinCode];
+        if (!seat) return fail(403, "BAD_CODE");
+        delete match.codes[body.joinCode];
+        const token = random();
+        tokens.set(token, { matchId: parts[1], seat });
+        return Response.json({ token });
+      }
+      const auth = tokens.get(req.headers.get("authorization")?.slice(7) ?? "");
+      if (!auth || auth.matchId !== parts[1]) return fail(401, "UNAUTHORIZED");
+      if (parts[2] === "commands" && body.action?.type === "initial_meld") {
+        const hand = match.hands[auth.seat];
+        if (match.committed[auth.seat] || !hand.includes(body.action.card))
+          return fail(409, "NOT_ALLOWED");
+        match.hands[auth.seat] = hand.filter((card) => card !== body.action.card);
+        match.boards[auth.seat].push(body.action.card);
+        match.committed[auth.seat] = true;
+        match.version++;
+        match.seq++;
+      } else if (parts[2] === "commands") {
+        if (match.seats[match.active] !== auth.seat || match.drawn >= 10)
+          return fail(409, "NOT_YOUR_TURN");
+        if (body.expectedVersion !== match.version) return fail(409, "STALE_VERSION");
+        match.hands[auth.seat].push(`B${String(++match.drawn).padStart(3, "0")}`);
+        match.active = (match.active + 1) % match.seats.length;
+        match.version++;
+        match.seq++;
+      }
+      return Response.json(snapshot(parts[1], auth.seat));
+    },
+  });
+  return { url: server.url.origin, stop: () => server.stop(true) };
+}
