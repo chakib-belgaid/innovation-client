@@ -1,15 +1,41 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { type Card, type Catalog, type Color, type DecreeId, extensions, seatOrder } from "../src/model";
-import type { Plugin } from "./rules";
+import {
+  type Card,
+  type Catalog,
+  type Color,
+  type DecreeId,
+  type SetId,
+  extensions,
+  seatOrder,
+} from "../src/model";
+import { type Plugin, importPackage } from "./rules";
 
-export async function readCatalog(root: string, plugins: Plugin[]): Promise<Catalog> {
-  const [manifest, design, base, sdk] = await Promise.all([
+type CardSdkCard = {
+  id: string;
+  age: number;
+  value: number;
+  color: string;
+  featuredIcon: string | null;
+};
+
+type CardSdkModule = {
+  SPLAY_VISIBLE: Readonly<Record<string, readonly string[]>>;
+  implementedCardsOf: (bundle: Plugin) => CardSdkCard[];
+};
+
+const knownSets: readonly SetId[] = ["base", ...extensions];
+const knownSetLookup = new Set<string>(knownSets);
+
+export async function readCatalog(root: string, plugins: readonly Plugin[]): Promise<Catalog> {
+  const [manifest, design, sdk] = await Promise.all([
     Bun.file(join(root, "objects/manifest.json")).json(),
     Bun.file(join(root, "objects/design/frames-and-glyphs.json")).json(),
-    Bun.file(join(root, "packages/base/cards.json")).json(),
-    import(join(root, "packages/card-sdk/src/index.ts")),
+    importPackage<CardSdkModule>(join(root, "packages/card-sdk")),
   ]);
+  if (typeof sdk.implementedCardsOf !== "function" || !sdk.SPLAY_VISIBLE) {
+    throw Error("@innovation/card-sdk export is missing implementedCardsOf() or SPLAY_VISIBLE.");
+  }
   const db = new Database(join(root, "objects/catalog.sqlite"), { readonly: true });
   try {
     const effects = db.query<Card["effects"][number], [string]>(
@@ -26,31 +52,29 @@ export async function readCatalog(root: string, plugins: Plugin[]): Promise<Cata
     ) as Catalog["decrees"];
     const cards: Catalog["cards"] = {};
     const sets = {} as Catalog["sets"];
-    for (const id of extensions) sets[id] = { available: 0, total: 0 };
+    for (const id of knownSets) sets[id] = { available: 0, total: 0 };
     const special: Catalog["special"] = {};
     for (const plugin of plugins) {
-      const set = plugin.manifest.id;
-      const stats = { available: 0, total: plugin.cards.length };
+      if (!knownSetLookup.has(plugin.manifest.id)) continue;
+      const set = plugin.manifest.id as SetId;
+      const stats = { available: 0, total: plugin.cards?.length ?? 0 };
       sets[set] = stats;
-      for (const id of plugin.config.achievements?.special ?? []) {
+      for (const id of plugin.config?.achievements?.special ?? []) {
         const goal = goals.get(id);
         if (!goal) throw Error(`Missing special achievement ${id}`);
         special[id] = { ...goal, set };
       }
-      for (const { id, age, value, color, featuredIcon, effects: printed } of plugin.cards) {
-        // Match the SDK's isCardImplemented check used when preparing the supply (karma effects are not dogma handlers).
-        const implemented = printed
-          .filter((e) => sdk.isDogmaEffectKind(e.kind))
-          .every((e) => Object.hasOwn(plugin.handlers, sdk.effectHandlerName(id, e.ordinal)));
-        if (!implemented) continue;
-        const { name, slots } = manifest.cards[id];
+      for (const { id, age, value, color, featuredIcon } of sdk.implementedCardsOf(plugin)) {
+        const entry = manifest.cards[id];
+        if (!entry) throw Error(`Missing card ${id} in objects/manifest.json`);
+        const { name, slots } = entry;
         cards[id] = {
           id,
           set,
           name,
           age,
           value,
-          color,
+          color: color as Color,
           featured: featuredIcon,
           slots,
           effects: effects.all(id),
@@ -66,7 +90,9 @@ export async function readCatalog(root: string, plugins: Plugin[]): Promise<Cata
       decrees,
       glyphs: design.resource_paths.entries,
       motifs: design.hex_paths.entries,
-      visible: base.splayVisibleSlots,
+      visible: Object.fromEntries(
+        Object.entries(sdk.SPLAY_VISIBLE).map(([splay, slots]) => [splay, [...slots]]),
+      ),
     };
   } finally {
     db.close();

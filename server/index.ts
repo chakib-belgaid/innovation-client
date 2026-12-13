@@ -14,13 +14,13 @@ const data = resolve(process.env.DATA_DIR ?? ".data");
 mkdirSync(data, { recursive: true, mode: 0o700 });
 const rules = await loadRules(root);
 const catalog = await readCatalog(root, rules.plugins);
-const local = process.env.ENGINE_URL ? null : await rules.start(join(data, "engine.sqlite"));
-const games = matches(
-  process.env.ENGINE_URL?.replace(/\/$/, "") ?? local.url,
-  join(data, "sessions.sqlite"),
-  catalog,
-  { publicUrl: published?.origin },
-);
+const externalEngine = process.env.ENGINE_URL?.replace(/\/$/, "");
+const local = externalEngine ? null : await rules.start(join(data, "engine.sqlite"));
+const engineUrl = externalEngine ?? local?.url;
+if (!engineUrl) throw Error("No game engine URL available.");
+const games = matches(engineUrl, join(data, "sessions.sqlite"), catalog, {
+  publicUrl: published?.origin,
+});
 const catalogJson = JSON.stringify(catalog);
 const cookie = `innovation_${process.env.PORT ?? "4173"}`;
 const assets = new Map<string, string>();

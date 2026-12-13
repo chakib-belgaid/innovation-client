@@ -4,7 +4,7 @@ Play against one to three computer opponents, invite friends to take their seats
 
 ## Play locally
 
-Use Bun 1.3.14 and place the existing `innovation` engine checkout beside this repository. Install the engine's workspace dependencies there first. The client loads the engine's Base, Unseen, Echoes, Cities, Artifacts and Figures plugins, `presets/official.json` for combined games, and the supplied `objects/` bundle, including the SQLite catalog, manifest, glyphs and illustrations. The private bundle stays outside this repository.
+Use Bun 1.3.14 and place built checkouts of the `innovation` engine (`bun run build`) and the `innovation-plugins` pack (`bun run build`) beside this repository (or point to them with `INNOVATION_ROOT` and `PLUGIN_PACK`). The client resolves `@innovation/server` and `@innovation/card-sdk` through their package exports, loads Base, Unseen, Echoes, Cities, Artifacts, Figures, and the `official` preset via `loadPluginPack()`, and reads the supplied `objects/` bundle (SQLite catalog, manifest, glyphs, and illustrations) from `INNOVATION_ROOT`. The private bundle stays outside this repository.
 
 ```sh
 bun install --frozen-lockfile
@@ -44,14 +44,15 @@ Over the internet, keep the default `HOST`, put an HTTPS tunnel or reverse proxy
 
 If another engine version is already running, keep its saves separate. For example, `PORT=4174 DATA_DIR=.data/expanded bun run start` starts an independent [table on port 4174](http://127.0.0.1:4174/). Use the same port and directory when resuming those games. Ruleset changes can prevent an older engine save from loading.
 
-| Setting           | Default         | Purpose                                                                                            |
-| ----------------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| `INNOVATION_ROOT` | `../innovation` | Engine checkout and local art bundle                                                               |
-| `ENGINE_URL`      | Unset           | Optional existing, trusted engine HTTP origin with the same registered plugins and official preset |
-| `PORT`            | `4173`          | Frontend port                                                                                      |
-| `HOST`            | `127.0.0.1`     | Interface the server listens on. Use `0.0.0.0` to accept connections from your network             |
-| `PUBLIC_URL`      | Unset           | Address friends use. Invite links point there, and requests for its host are accepted              |
-| `DATA_DIR`        | `.data`         | Local sessions and embedded engine database                                                        |
+| Setting           | Default                                            | Purpose                                                                                            |
+| ----------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `INNOVATION_ROOT` | `../innovation`                                    | Built engine checkout (`@innovation/server`, `@innovation/card-sdk`) and local `objects/` bundle   |
+| `PLUGIN_PACK`     | `../innovation-plugins` (beside `INNOVATION_ROOT`) | Plugin pack directory, module file, or package specifier loaded via `loadPluginPack()`             |
+| `ENGINE_URL`      | Unset                                              | Optional existing, trusted engine HTTP origin with the same registered plugins and official preset |
+| `PORT`            | `4173`                                             | Frontend port                                                                                      |
+| `HOST`            | `127.0.0.1`                                        | Interface the server listens on. Use `0.0.0.0` to accept connections from your network             |
+| `PUBLIC_URL`      | Unset                                              | Address friends use. Invite links point there, and requests for its host are accepted              |
+| `DATA_DIR`        | `.data`                                            | Local sessions and embedded engine database                                                        |
 
 ## Verification
 
