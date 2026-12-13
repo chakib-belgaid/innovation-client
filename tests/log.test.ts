@@ -19,6 +19,7 @@ const catalog = {
 test("the log reports an actual draw age without naming hidden cards", () => {
   const before = position();
   before.legalActions = [];
+  before.view.store.turn.active = 1;
   const after = structuredClone(before);
   after.history.unshift("Atlas drew a card.");
   pile(after.view, "deck", undefined, "3").count--;

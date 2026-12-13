@@ -4,6 +4,9 @@ import {
   type Seat,
   type View,
   colors,
+  seatOrder,
+  playerName,
+  actingSeat,
   board,
   achievementCount,
   pile,
@@ -22,8 +25,8 @@ export type Entry = {
 };
 
 function fallback(text: string, id: number, c: Catalog): Entry {
-  const seat = text.startsWith("Atlas ") ? "bot" : "you";
-  const ref = text.match(/^(?:You|Atlas) (?:melded|activated) (.+)\.$/)?.[1];
+  const seat = seatOrder.find((s) => text.startsWith(`${playerName[s]} `)) ?? "you";
+  const ref = text.slice(playerName[seat].length).match(/^ (?:melded|activated) (.+)\.$/)?.[1];
   const card = ref && Object.values(c.cards).find((card) => card.name === ref);
   return { id, seat, text, details: [], card: card ? card.id : undefined };
 }
@@ -46,7 +49,9 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
     const unit = seat === "you" ? "point" : "scored card";
     notes.push(`${signed(score)} ${unit}${Math.abs(score) === 1 ? "" : "s"}`);
   }
-  const claims = achievementCount(b, seat) - achievementCount(a, seat);
+  const gained = (b.store.specials[seat] ?? []).filter((id) => !a.store.specials[seat]?.includes(id));
+  for (const id of gained) notes.push(`claimed ${c.special?.[id]?.name ?? promptName(id)}`);
+  const claims = achievementCount(b, seat) - achievementCount(a, seat) - gained.length;
   if (claims && !action.includes(" claimed "))
     notes.push(`${signed(claims)} achievement${Math.abs(claims) === 1 ? "" : "s"}`);
   for (const color of colors) {
@@ -68,8 +73,8 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
 export function describeMove(before: Game, after: Game, c: Catalog): Entry {
   const a = before.view,
     b = after.view;
-  const actor = a.pending?.seat ?? (before.legalActions.length ? "you" : "bot");
-  const name = actor === "you" ? "You" : "Atlas";
+  const actor = actingSeat(a);
+  const name = playerName[actor];
   const entry = fallback(after.history[0] ?? `${name} played.`, after.streamSeq, c);
   entry.turn = a.store.turn.turnNumber;
   entry.seat = actor;
@@ -77,11 +82,15 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     if (b.store.turn.phase === "playing") {
       const opening = (s: Seat) =>
         b.piles.find((p) => p.zone === "board" && p.seat === s && p.count)?.cards?.at(-1);
-      const you = opening("you"),
-        atlas = opening("bot");
-      if (you && atlas) {
+      const you = opening("you");
+      if (you) {
         entry.text = `You opened with ${c.cards[you].name}.`;
-        entry.details = [`Atlas opened with ${c.cards[atlas].name}.`];
+        entry.details = b.seats
+          .filter((s) => s !== "you")
+          .flatMap((s) => {
+            const card = opening(s);
+            return card ? [`${playerName[s]} opened with ${c.cards[card].name}.`] : [];
+          });
         entry.card = you;
         entry.seat = "you";
       }
@@ -96,13 +105,13 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     const age = drawnAge(a, b);
     if (age) entry.text = `${name} drew from Age ${age}.`;
   }
-  for (const s of ["you", "bot"] as const) {
+  for (const s of b.seats) {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");
-    if (notes.length) entry.details.push(`${s === "you" ? "You" : "Atlas"} · ${notes.join(", ")}`);
+    if (notes.length) entry.details.push(`${playerName[s]} · ${notes.join(", ")}`);
   }
   if (b.status.finished) {
     const winners = b.status.winners;
-    const winner = winners.includes("you") ? "You won" : winners.length ? "Atlas won" : "Draw";
+    const winner = winners.length ? `${winners.map((s) => playerName[s]).join(" & ")} won` : "Draw";
     entry.details.push(`${winner} · ${promptName(b.status.reason ?? "Game over")}`);
   }
   return entry;

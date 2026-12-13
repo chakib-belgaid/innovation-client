@@ -6,7 +6,10 @@ for (const mode of ["human", "bot", "reduced"]) {
   test(`draw effects · ${mode}`, async ({ page }) => {
     const initial = position();
     const bot = mode === "bot";
-    if (bot) initial.legalActions = [];
+    if (bot) {
+      initial.legalActions = [];
+      initial.view.store.turn.active = 1;
+    }
     const next = structuredClone(initial);
     next.streamSeq++;
     const hand = pile(next.view, "hand", bot ? "bot" : "you");

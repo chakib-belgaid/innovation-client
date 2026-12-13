@@ -1,15 +1,16 @@
-import { ChevronRight, Crown, Landmark, ScrollText } from "lucide-react";
+import { ChevronRight, ScrollText } from "lucide-react";
 import type { Entry } from "./log";
-import type { View } from "./model";
+import { Emblem } from "./players";
+import { playerName, type View } from "./model";
 import "./journal.css";
 
 export function Entries({ entries }: { entries: Entry[] }) {
   return (
     <ol className="entries">
       {entries.map((e) => (
-        <li key={e.id} className={e.seat}>
+        <li key={e.id} className={e.seat} data-player={e.seat}>
           <span className="actor" aria-hidden="true">
-            {e.seat === "you" ? <Crown /> : <Landmark />}
+            <Emblem seat={e.seat} />
           </span>
           <div>
             {e.turn !== undefined && <small>{e.turn === 0 ? "Opening" : `Turn ${e.turn}`}</small>}
@@ -38,7 +39,7 @@ export function Journal({
   // A prompt belongs only to the current position. Never save it as an outcome.
   const recent = entries.slice(0, 9);
   if (pending && recent[0]) {
-    const hint = pending.own ? "Choose how to respond." : "Waiting for Atlas.";
+    const hint = pending.own ? "Choose how to respond." : `Waiting for ${playerName[pending.seat]}.`;
     recent[0] = { ...recent[0], details: [...recent[0].details, hint] };
   }
   return (

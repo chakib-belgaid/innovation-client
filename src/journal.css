@@ -68,10 +68,7 @@
   gap: 10px;
   padding: 13px 0;
   color: #d9d7e3;
-  --accent: #a7c7ea;
-}
-.entries .you {
-  --accent: #f3cb83;
+  --accent: var(--player);
 }
 .entries li + li {
   border-top: 1px solid #ede2f014;

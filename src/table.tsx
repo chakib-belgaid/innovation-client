@@ -7,12 +7,10 @@ import {
   ScrollText,
   PanelsTopLeft,
   Trophy,
-  Crown,
   Layers,
   CircleStar,
   Plus,
   ChevronRight,
-  Landmark,
   Sparkles,
   Eye,
 } from "lucide-react";
@@ -20,6 +18,8 @@ import { useState } from "react";
 import { Face, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
+  playerName,
+  seatOrder,
   type Game,
   type Seat,
   type Prompt,
@@ -42,6 +42,7 @@ import {
   updatedSelection,
   eras,
 } from "./model";
+import { Emblem } from "./players";
 import { Journal, Entries } from "./journal";
 import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
@@ -91,10 +92,12 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
             (a) => a.type === "achieve" && a.age === age && a.fromSafeIndex === undefined,
           );
           const yours = pile(v, "achievements", "you", String(age)).count;
-          const theirs = pile(v, "achievements", "bot", String(age)).count;
           const available = pile(v, "achievementPool", undefined, String(age)).count;
-          const label = [yours && `You ×${yours}`, theirs && `Atlas ×${theirs}`]
-            .filter(Boolean)
+          const label = v.seats
+            .flatMap((seat) => {
+              const count = pile(v, "achievements", seat, String(age)).count;
+              return count ? [`${playerName[seat]} ×${count}`] : [];
+            })
             .join(" · ");
           return (
             <button
@@ -145,27 +148,37 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
         </>
       )}
       <h3>Special achievements</h3>
-      {enabled.map((id) => (
-        <div key={id} className="special">
-          <img src={`/art/${id}.webp`} alt="" />
-          <div>
-            <b>
-              {catalog.special?.[id]?.name ?? promptName(id)} ·{" "}
-              {v.store.specialPool.includes(id)
-                ? "Available"
-                : v.store.specials.you.includes(id)
-                  ? "You"
-                  : v.store.specials.bot.includes(id)
-                    ? "Atlas"
-                    : "Removed"}
-            </b>
-            <p>
-              {goals[id as Special] ??
-                catalog.special[id].description.split(", or claim via")[0].replace(/\.?$/, ".")}
-            </p>
-          </div>
-        </div>
-      ))}
+      <div className="special-list">
+        {enabled.map((id) => {
+          const owner = v.seats.find((seat) => v.store.specials[seat]?.includes(id));
+          return (
+            <div key={id} className="special" data-player={owner} data-special={id}>
+              <img src={`/art/${id}.webp`} alt="" />
+              <div>
+                <div className="special-name">
+                  <b>{catalog.special?.[id]?.name ?? promptName(id)}</b>
+                  <span className="special-state" data-claimed={owner ? true : undefined}>
+                    {owner ? (
+                      <>
+                        <Emblem seat={owner} />
+                        {playerName[owner]}
+                      </>
+                    ) : v.store.specialPool.includes(id) ? (
+                      "Available"
+                    ) : (
+                      "Removed"
+                    )}
+                  </span>
+                </div>
+                <p>
+                  {goals[id as Special] ??
+                    catalog.special[id].description.split(", or claim via")[0].replace(/\.?$/, ".")}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </>
   );
 }
@@ -205,7 +218,8 @@ function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean;
             >
               {c && <img src={`/art/${id}.webp`} alt="" />}
               <span>
-                {suffix && `${prefix === "bot" ? "Atlas" : promptName(prefix)} · `}
+                {suffix &&
+                  `${seatOrder.includes(prefix as Seat) ? playerName[prefix as Seat] : promptName(prefix)} · `}
                 {label}
                 {c && (
                   <small>
@@ -249,12 +263,16 @@ function Player({
   const points = mine ? yourPoints(v, c) : 0;
   const safe = pile(v, "safe", seat);
   const forecast = pile(v, "forecast", seat);
-  const name = mine ? "You" : "Atlas";
+  const name = playerName[seat];
   return (
-    <section className={`player ${mine ? "mine" : "opponent"}`} aria-label={`${name} board`}>
+    <section
+      data-player={seat}
+      className={`player ${mine ? "mine" : "opponent"}`}
+      aria-label={`${name} board`}
+    >
       <div className="player-line">
         <h2>
-          {mine ? <Crown /> : <Landmark />}
+          <Emblem seat={seat} />
           {name}
         </h2>
         <div className="totals" title="Visible symbols">
@@ -281,7 +299,7 @@ function Player({
               {points} <span>points</span>
             </button>
           ) : (
-            <span data-stat="score" title="Atlas’s score pile is hidden">
+            <span data-stat="score" title={`${name}’s score pile is hidden`}>
               <CircleStar />
               {score.count} <span>scored</span>
             </span>
