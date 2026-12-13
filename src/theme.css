@@ -93,6 +93,8 @@ p {
   color: #e5dfd4;
 }
 .menu {
+  --px: 0;
+  --py: 0;
   min-height: max(100svh, 575px);
   display: flex;
   align-items: center;
@@ -101,13 +103,21 @@ p {
   isolation: isolate;
   background: #131425;
 }
+.scene-stage,
 .scene,
 .shade,
+.light-rays,
 .fireflies {
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.scene-stage {
+  inset: -14px;
+  overflow: hidden;
+  transform: translate3d(calc(var(--px, 0) * -10px), calc(var(--py, 0) * -7px), 0);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .scene {
   background-size: cover;
@@ -115,9 +125,30 @@ p {
   left: 19%;
   width: 100%;
   mask-image: linear-gradient(90deg, transparent 0%, #000 29%);
+  transform-origin: 58% 46%;
 }
 .scene.empire {
   background-position: 30% center;
+}
+.light-rays {
+  overflow: hidden;
+  mix-blend-mode: screen;
+  opacity: 0.56;
+}
+.light-rays::before {
+  content: "";
+  position: absolute;
+  inset: -4%;
+  background: url("/art/celestial-rays.webp") top right / cover no-repeat;
+  transform-origin: top right;
+}
+.table-rays {
+  position: fixed;
+  opacity: 0.24;
+}
+.table-motes {
+  position: fixed;
+  opacity: 0.55;
 }
 .shade {
   background:
@@ -263,6 +294,10 @@ p {
   color: white;
   transform: translateY(-1px);
 }
+.motion-toggle[aria-pressed="false"] {
+  opacity: 0.62;
+  border-color: #d2af7045;
+}
 .title-block {
   width: 53%;
   display: flex;
@@ -273,10 +308,30 @@ p {
   padding: 56px 0 76px;
   filter: drop-shadow(0 3px 8px #170e1d55);
 }
+.crest-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.astrolabe-halo {
+  position: absolute;
+  width: clamp(164px, min(19.5vw, 30vh), 300px);
+  aspect-ratio: 1;
+  background: url("/art/astrolabe-halo.webp") center / contain no-repeat;
+  opacity: 0.84;
+  filter: drop-shadow(0 0 14px #f5b95266);
+  pointer-events: none;
+  z-index: -1;
+}
 .crest {
   width: clamp(182px, min(22vw, 34vh), 342px);
   color: var(--gold);
   filter: drop-shadow(0 0 9px #fcbd5142);
+}
+.crest-ring,
+.crest-core {
+  transform-box: view-box;
+  transform-origin: 0px 0px;
 }
 .title-block h1 {
   margin-top: 0.08em;
@@ -377,10 +432,21 @@ p {
   font-size: clamp(19px, 1.55vw, 28px);
 }
 .plaque.primary span {
+  position: relative;
+  overflow: hidden;
   background:
     linear-gradient(105deg, transparent, #fff8c446, transparent),
     linear-gradient(#ffe8ac, #ecc278 52%, #deaa5d);
   color: #322333;
+}
+.plaque.primary span::after {
+  content: "";
+  position: absolute;
+  inset: -20% auto -20% -35%;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, #fffbe288, transparent);
+  transform: translateX(-140%) skewX(-24deg);
+  pointer-events: none;
 }
 .primary :where(span) svg {
   color: #40282b;
@@ -481,18 +547,41 @@ dialog {
   max-height: 90dvh;
   scrollbar-color: #746148 transparent;
   overscroll-behavior: contain;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
 }
 dialog[open] {
   display: flex;
   flex-direction: column;
+  opacity: 1;
 }
 dialog.wide {
   width: min(1120px, 94vw);
   height: 90dvh;
 }
 dialog::backdrop {
-  background: #040919ab;
+  background-color: #04091900;
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+dialog[open]::backdrop {
+  background-color: #040919ab;
   backdrop-filter: blur(7px);
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+  }
+  dialog[open]::backdrop {
+    background-color: #04091900;
+    backdrop-filter: blur(0px);
+  }
 }
 body:has(dialog[open]) {
   overflow: hidden;
@@ -640,6 +729,9 @@ body:has(dialog[open]) {
   .crest {
     width: min(46vw, 205px);
   }
+  .astrolabe-halo {
+    width: min(42vw, 186px);
+  }
   .edition {
     font-size: clamp(14px, 3.8vw, 20px);
   }
@@ -685,6 +777,9 @@ body:has(dialog[open]) {
   .crest {
     width: 130px;
   }
+  .astrolabe-halo {
+    width: 120px;
+  }
   .plaque,
   .plaque.primary {
     min-height: 42px;
@@ -710,7 +805,7 @@ body:has(dialog[open]) {
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .crest {
+  .crest-stage {
     display: none;
   }
 }
@@ -748,8 +843,17 @@ body:has(dialog[open]) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .scene-stage,
+  .light-rays {
+    transform: none;
+    transition: none;
+  }
   .fireflies i {
     animation: none;
+  }
+  dialog,
+  dialog::backdrop {
+    transition: none;
   }
   button {
     transition: none;
@@ -789,6 +893,17 @@ body:has(dialog[open]) {
   height: 34px;
 }
 @media (max-width: 370px) {
+  .theme-picker {
+    left: 16px;
+  }
+  .menu > .tools {
+    right: 16px;
+    gap: 5px;
+  }
+  .menu .circle {
+    width: 34px;
+    height: 34px;
+  }
   .theme-picker button {
     padding: 0 8px;
   }

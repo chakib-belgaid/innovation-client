@@ -1,6 +1,7 @@
 .face.flying,
 .card-back.flying,
-.gold-spark {
+.gold-spark,
+.dogma-seal {
   position: fixed;
   pointer-events: none;
   z-index: 20;
@@ -12,12 +13,12 @@
     0 0 0 1px #ffdf97;
 }
 .card-back {
-  background: radial-gradient(ellipse, #d8a85f 4%, #323246 13%, #15182b 78%);
+  background: #15182b url("/art/card-back.webp") center / cover no-repeat;
   border: 2px solid #f0c77c;
-  border-radius: 4px;
+  border-radius: 6px;
   box-shadow:
-    inset 0 0 0 2px #302438,
-    inset 0 0 0 3px #d8a85f;
+    0 10px 24px #04071699,
+    inset 0 0 0 1px #ffe7b055;
 }
 .gold-spark {
   width: 5px;
@@ -25,7 +26,208 @@
   background: #ffe5a0;
   box-shadow: 0 0 8px #f7af3e;
 }
+.dogma-seal {
+  z-index: 21;
+  background: url("/art/astrolabe-halo.webp") center / contain no-repeat;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 14px #f7af3e88);
+}
+
+/* Tactile card-face light sheen overlay and subtle deck art texture */
+.face::after {
+  content: "";
+  position: absolute;
+  inset: -15% auto -15% -45%;
+  width: 48%;
+  background: linear-gradient(105deg, transparent, #fff7d638 48%, transparent);
+  transform: translateX(-160%) skewX(-20deg);
+  pointer-events: none;
+  z-index: 2;
+}
+.set-art img {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.set-choice:hover:enabled .set-art img {
+  transform: scale(1.06);
+}
+.dots i {
+  transition:
+    background-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.3s ease;
+}
+.dots i.lit {
+  transform: rotate(45deg) scale(1.25);
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  /* Native top-layer dialog entry scale */
+  dialog {
+    transform: translateY(10px) scale(0.97);
+  }
+  dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+  @starting-style {
+    dialog[open] {
+      transform: translateY(10px) scale(0.97);
+    }
+  }
+
+  /* Living main screen scenes, parallax rays, and celestial astrolabe */
+  .scene.active {
+    animation: ken-burns 26s ease-in-out infinite alternate;
+  }
+  .scene.entering,
+  .wonder-scene.entering {
+    animation: scene-in 0.75s ease-out both;
+  }
+  .scene.entering {
+    animation:
+      scene-in 0.75s ease-out both,
+      ken-burns 26s ease-in-out infinite alternate;
+  }
+  .scene.outgoing,
+  .wonder-scene.outgoing {
+    animation: scene-out 0.75s ease-out both;
+  }
+  .light-rays::before {
+    animation: rays-sway 16s ease-in-out infinite alternate;
+  }
+  .xmas-stars i {
+    animation: star-twinkle ease-in-out infinite alternate;
+  }
+  .xmas-sun-aura,
+  .xmas-moon-aura {
+    animation: celestial-breathe 9s ease-in-out infinite alternate;
+  }
+  .xmas-mountains-art {
+    animation: xmas-mountain-drift 34s ease-in-out infinite alternate;
+  }
+  .xmas-tree-glow {
+    animation: xmas-tree-breathe 5.6s ease-in-out infinite alternate;
+  }
+  .xmas-tree-star {
+    animation: xmas-star-glint 4.4s ease-in-out infinite alternate;
+  }
+  .xmas-pines-art {
+    animation: xmas-pine-sway 11s ease-in-out infinite alternate;
+  }
+  .xmas-snow-far i {
+    animation: snowfall linear infinite;
+  }
+  .wonder-stars i {
+    animation: star-twinkle ease-in-out infinite alternate;
+  }
+  .wonder-sun-aura,
+  .wonder-moon-aura {
+    animation: celestial-breathe 9s ease-in-out infinite alternate;
+  }
+  .wonder-mountains-art {
+    animation: xmas-mountain-drift 34s ease-in-out infinite alternate;
+  }
+  .wonder-water-glaze {
+    animation: wonder-water-shimmer 6.5s ease-in-out infinite alternate;
+  }
+  .wonder-water-sheen {
+    animation: wonder-water-caustic 8.2s ease-in-out infinite alternate;
+  }
+  .wonder-ring {
+    animation: wonder-ripple-expand ease-out infinite;
+  }
+  .koi-a {
+    animation: koi-swim-a 24s ease-in-out -5s infinite;
+  }
+  .koi-b {
+    animation: koi-swim-b 28s ease-in-out -11s infinite;
+  }
+  .koi-c {
+    animation: koi-swim-c 22s ease-in-out -7s infinite;
+  }
+  .koi-a .koi-tail {
+    animation: koi-tail-swish 1.5s ease-in-out infinite alternate;
+  }
+  .koi-b .koi-tail {
+    animation: koi-tail-swish 1.85s ease-in-out -0.6s infinite alternate;
+  }
+  .koi-c .koi-tail {
+    animation: koi-tail-swish 1.35s ease-in-out -0.3s infinite alternate;
+  }
+  .wonder-lantern-glow {
+    animation: xmas-tree-breathe 5.8s ease-in-out infinite alternate;
+  }
+  .wonder-petals i {
+    animation: petal-drift linear infinite;
+  }
+  .wonder-blossom-art {
+    animation: wonder-blossom-sway 10.5s ease-in-out infinite alternate;
+  }
+  .astrolabe-halo {
+    animation:
+      halo-spin 84s linear infinite,
+      halo-breathe 8s ease-in-out infinite alternate;
+  }
+  .crest-ring {
+    animation: ring-counter-spin 120s linear infinite;
+  }
+  .crest-core {
+    animation: core-breathe 6.5s ease-in-out infinite alternate;
+  }
+  .frame svg {
+    animation: corner-glow 7s ease-in-out infinite alternate;
+  }
+
+  /* Staggered main menu reveal — visible on first frame, gentle settle */
+  .title-block .crest-stage {
+    animation: menu-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .title-block h1 {
+    animation: menu-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+  }
+  .title-block .edition {
+    animation: menu-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  }
+  .title-block nav > .plaque {
+    animation: menu-rise 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  }
+  .title-block nav > .plaque:nth-child(2) {
+    animation-delay: 0.14s;
+  }
+  .title-block nav > .plaque:nth-child(3) {
+    animation-delay: 0.18s;
+  }
+  .title-block nav > .plaque:nth-child(4) {
+    animation-delay: 0.22s;
+  }
+  .plaque.primary span::after {
+    animation: foil-sweep 6.8s ease-in-out 1.4s infinite;
+  }
+
+  /* Tactile hover sheen on cards */
+  .stack:hover .face::after,
+  .gallery button:hover .face::after,
+  .opener:hover:enabled .face::after,
+  .hand-cards button:enabled:hover .face::after {
+    animation: card-sheen 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Live table feedback */
+  .decks .active strong {
+    animation: deck-beacon 2.8s ease-in-out infinite alternate;
+  }
+  .result > svg {
+    animation: prize 1s ease-out both;
+  }
+  .player[data-active="true"] .player-line h2 svg {
+    animation: actor-pulse 2.4s ease-in-out infinite alternate;
+  }
+  .turn[data-yours="true"] {
+    animation: turn-glow 3.2s ease-in-out infinite alternate;
+  }
+  .actions > button.can-claim {
+    animation: claim-pulse 2.4s ease-in-out infinite alternate;
+  }
+
   .recent li:first-child {
     animation: inscribe 0.42s ease-out both;
   }
@@ -35,11 +237,467 @@
   .opener:nth-child(2) .face {
     animation-delay: 0.11s;
   }
-  dialog[open] {
-    animation: unfold 0.17s ease-out;
+
+  /* Same-document View Transitions between menu/table and themes */
+  ::view-transition-old(root) {
+    animation: vt-out 0.28s ease-out both;
   }
-  .result > svg {
-    animation: prize 1s ease-out both;
+  ::view-transition-new(root) {
+    animation: vt-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* User pause control for persistent ambient motion (WCAG 2.2.2) */
+[data-motion="paused"] .scene-stage,
+[data-motion="paused"] .xmas-layer,
+[data-motion="paused"] .wonder-layer {
+  transform: none;
+}
+[data-motion="paused"] .light-rays::before,
+[data-motion="paused"] .plaque.primary span::after,
+[data-motion="paused"]
+  :is(
+    .scene.active,
+    .xmas-stars i,
+    .xmas-sun-aura,
+    .xmas-moon-aura,
+    .xmas-mountains-art,
+    .xmas-tree-glow,
+    .xmas-tree-star,
+    .xmas-pines-art,
+    .xmas-snow-far i,
+    .wonder-stars i,
+    .wonder-sun-aura,
+    .wonder-moon-aura,
+    .wonder-mountains-art,
+    .wonder-water-glaze,
+    .wonder-water-sheen,
+    .wonder-ring,
+    .wonder-koi,
+    .koi-tail,
+    .wonder-lantern-glow,
+    .wonder-petals i,
+    .wonder-blossom-art,
+    .astrolabe-halo,
+    .crest-ring,
+    .crest-core,
+    .frame svg,
+    .fireflies i,
+    .snow i,
+    .decks .active strong,
+    .player[data-active="true"] .player-line h2 svg,
+    .turn[data-yours="true"],
+    .actions > button.can-claim
+  ) {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+  .dots i,
+  .set-art img,
+  .xmas-layer,
+  .xmas-sky,
+  .xmas-stars,
+  .xmas-sun,
+  .xmas-moon,
+  .xmas-mountains-art,
+  .xmas-village-art,
+  .xmas-tree-glow,
+  .xmas-tree-bounce,
+  .xmas-pines-art,
+  .wonder-layer,
+  .wonder-sky,
+  .wonder-stars,
+  .wonder-sun,
+  .wonder-moon,
+  .wonder-mountains-art,
+  .wonder-pagoda-art,
+  .wonder-water-glaze,
+  .wonder-lantern-glow,
+  .wonder-blossom-art {
+    transition: none;
+  }
+}
+
+@keyframes scene-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes scene-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ken-burns {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.075) translate3d(-1.4%, -0.8%, 0);
+  }
+}
+@keyframes rays-sway {
+  from {
+    transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -9px), 0) scale(1.02)
+      rotate(-1.4deg);
+    opacity: 0.72;
+  }
+  to {
+    transform: translate3d(calc(var(--px, 0) * -14px - 8px), calc(var(--py, 0) * -9px + 5px), 0)
+      scale(1.08) rotate(1.4deg);
+    opacity: 1;
+  }
+}
+@keyframes star-twinkle {
+  from {
+    opacity: 0.28;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 0.96;
+    transform: scale(1.22);
+  }
+}
+@keyframes celestial-breathe {
+  from {
+    opacity: 0.76;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+@keyframes xmas-mountain-drift {
+  from {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.035) translate3d(-0.6%, -0.4%, 0);
+  }
+}
+@keyframes xmas-tree-breathe {
+  from {
+    transform: scale(0.94);
+    opacity: calc(var(--tree-glow, 0.9) * 0.72);
+  }
+  to {
+    transform: scale(1.06);
+    opacity: var(--tree-glow, 0.9);
+  }
+}
+@keyframes xmas-star-glint {
+  from {
+    transform: translate(-50%, -50%) scale(0.88);
+    opacity: calc(var(--tree-glow, 0.9) * 0.65);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.16);
+    opacity: var(--tree-glow, 0.95);
+  }
+}
+@keyframes xmas-pine-sway {
+  from {
+    transform: rotate(-0.75deg) translate3d(-4px, 0, 0);
+  }
+  to {
+    transform: rotate(0.75deg) translate3d(5px, -3px, 0);
+  }
+}
+@keyframes wonder-blossom-sway {
+  from {
+    transform: rotate(-1.05deg) translate3d(-4px, -2px, 0);
+  }
+  to {
+    transform: rotate(1.1deg) translate3d(6px, 3px, 0);
+  }
+}
+@keyframes wonder-water-shimmer {
+  from {
+    transform: translate3d(-1.8%, 0, 0) scaleX(0.99) scaleY(0.985);
+    opacity: 0.54;
+  }
+  to {
+    transform: translate3d(1.8%, 1px, 0) scaleX(1.015) scaleY(1.025);
+    opacity: 0.88;
+  }
+}
+@keyframes wonder-water-caustic {
+  from {
+    transform: translate3d(1.6%, -2px, 0) scaleX(0.96);
+    opacity: 0.44;
+  }
+  to {
+    transform: translate3d(-1.8%, 2px, 0) scaleX(1.06);
+    opacity: 0.82;
+  }
+}
+@keyframes wonder-ripple-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18, 0.06);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.56;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.35, 0.42);
+    opacity: 0;
+  }
+}
+@keyframes koi-tail-swish {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(12deg);
+  }
+}
+@keyframes koi-swim-a {
+  0% {
+    transform: translate3d(-40px, 14px, 0) rotate(-6deg) scale(0.96);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.86;
+  }
+  42% {
+    transform: translate3d(170px, -8px, 0) rotate(4deg) scale(1);
+    opacity: 0.86;
+  }
+  49% {
+    transform: translate3d(210px, 0, 0) rotate(12deg) scale(0.98);
+    opacity: 0;
+  }
+  51% {
+    transform: translate3d(210px, 26px, 0) scaleX(-1) rotate(-8deg) scale(0.94);
+    opacity: 0;
+  }
+  60% {
+    opacity: 0.8;
+  }
+  92% {
+    transform: translate3d(-20px, 34px, 0) scaleX(-1) rotate(5deg) scale(0.92);
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate3d(-40px, 14px, 0) scaleX(-1) rotate(0deg) scale(0.92);
+    opacity: 0;
+  }
+}
+@keyframes koi-swim-b {
+  0% {
+    transform: translate3d(55px, 6px, 0) scaleX(-1) rotate(-5deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.8;
+  }
+  44% {
+    transform: translate3d(-155px, -12px, 0) scaleX(-1) rotate(6deg);
+    opacity: 0.8;
+  }
+  50% {
+    transform: translate3d(-190px, -4px, 0) scaleX(-1) rotate(10deg);
+    opacity: 0;
+  }
+  52% {
+    transform: translate3d(-180px, 22px, 0) rotate(-6deg);
+    opacity: 0;
+  }
+  62% {
+    opacity: 0.76;
+  }
+  90% {
+    transform: translate3d(38px, 14px, 0) rotate(5deg);
+    opacity: 0.76;
+  }
+  100% {
+    transform: translate3d(55px, 6px, 0) rotate(0deg);
+    opacity: 0;
+  }
+}
+@keyframes koi-swim-c {
+  0% {
+    transform: translate3d(-30px, 12px, 0) rotate(-9deg);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.76;
+  }
+  84% {
+    transform: translate3d(220px, -16px, 0) rotate(5deg);
+    opacity: 0.76;
+  }
+  100% {
+    transform: translate3d(260px, -20px, 0) rotate(8deg);
+    opacity: 0;
+  }
+}
+@keyframes petal-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, -18vh, 0) rotate(0deg);
+  }
+  20% {
+    opacity: 0.78;
+  }
+  55% {
+    transform: translate3d(38px, 12vh, 0) rotate(135deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(96px, 38vh, 0) rotate(280deg);
+  }
+}
+@keyframes halo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes halo-breathe {
+  from {
+    opacity: 0.56;
+  }
+  to {
+    opacity: 0.88;
+  }
+}
+@keyframes ring-counter-spin {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+@keyframes core-breathe {
+  from {
+    transform: scale(0.97);
+    opacity: 0.88;
+  }
+  to {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+@keyframes corner-glow {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes menu-rise {
+  from {
+    opacity: 0.86;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes foil-sweep {
+  0%,
+  72% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(460%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+@keyframes card-sheen {
+  from {
+    transform: translateX(-160%) skewX(-20deg);
+    opacity: 0.85;
+  }
+  to {
+    transform: translateX(420%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+@keyframes deck-beacon {
+  from {
+    box-shadow: 0 0 10px #e6a55855;
+  }
+  to {
+    box-shadow:
+      0 0 20px #ffd278aa,
+      0 0 0 1px #ffeaad;
+  }
+}
+@keyframes actor-pulse {
+  from {
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--player) 45%, transparent));
+    transform: scale(1);
+  }
+  to {
+    filter: drop-shadow(0 0 9px color-mix(in srgb, var(--player) 85%, transparent));
+    transform: scale(1.1);
+  }
+}
+@keyframes turn-glow {
+  from {
+    text-shadow: 0 0 6px #edc88228;
+  }
+  to {
+    text-shadow: 0 0 14px #ffdd9666;
+  }
+}
+@keyframes claim-pulse {
+  from {
+    box-shadow:
+      inset 0 0 0 3px #ffd27661,
+      inset 0 0 0 4px #8f5a3f77,
+      0 5px 13px #0e0a1c55;
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 3px #ffe6a199,
+      inset 0 0 0 4px #8f5a3f77,
+      0 0 20px #f7c36a77;
+  }
+}
+@keyframes vt-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.99);
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: scale(1.01);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes inscribe {
@@ -57,16 +715,6 @@
   from {
     opacity: 0;
     transform: perspective(900px) translateY(-18px) rotateY(48deg);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes unfold {
-  from {
-    opacity: 0.6;
-    transform: translateY(6px) scale(0.98);
   }
   to {
     opacity: 1;

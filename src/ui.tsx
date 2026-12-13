@@ -15,10 +15,12 @@ import {
   Minimize,
   Snowflake,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Channel, cue, setVolume, volume } from "./sound";
 import { type Game, specials, promptName } from "./model";
-import { Particles, ThemePicker, useTheme } from "./theme";
+import { MotionToggle, Particles, ThemePicker, useTheme } from "./theme";
+import { ChristmasScene } from "./christmas-scene";
+import { WonderScene } from "./wonder-scene";
 
 export function Modal({
   title,
@@ -60,48 +62,61 @@ export function Modal({
 
 function Crest({ christmas }: { christmas: boolean }) {
   return (
-    <svg
-      className="crest"
-      viewBox="-130 -58 260 111"
-      fill="none"
-      stroke="currentColor"
-      aria-hidden="true"
-    >
-      <circle r="30" strokeWidth="0.75" />
-      <circle r="26" strokeDasharray=".6 2" />
-      <circle r="35" strokeWidth=".5" />
-      {Array.from({ length: 48 }, (_, i) => i * 7.5).map((a) => (
-        <path
-          key={a}
-          transform={`rotate(${a})`}
-          d={a % 45 === 0 ? "M0 -34 L-2 -39 L0 -51 L2 -39Z" : a % 15 === 0 ? "M0 -32V-43" : "M0 -33V-38"}
-          strokeWidth=".9"
-          fill="currentColor"
-        />
-      ))}
-      <path d="M-126 0H-48M48 0H126M53 -4H81M-53 -4H-81M53 4H68M-53 4H-68" strokeWidth=".7" />
-      {[-92, -61, 61, 92].map((x) => (
-        <path
-          key={x}
-          transform={`translate(${x})`}
-          fill="currentColor"
-          d="M0 -4Q0 0 5 0Q0 0 0 4Q0 0 -5 0Q0 0 0 -4"
-        />
-      ))}
-      {christmas ? (
-        <Snowflake x="-22" y="-22" size="44" strokeWidth="1.2" />
-      ) : (
-        <>
+    <div className="crest-stage" aria-hidden="true">
+      <div className="astrolabe-halo" />
+      <svg
+        className="crest"
+        viewBox="-130 -58 260 111"
+        fill="none"
+        stroke="currentColor"
+        aria-hidden="true"
+      >
+        <g className="crest-ring">
+          <circle r="30" strokeWidth="0.75" />
+          <circle r="26" strokeDasharray=".6 2" />
+          <circle r="35" strokeWidth=".5" />
+          {Array.from({ length: 48 }, (_, i) => i * 7.5).map((a) => (
+            <path
+              key={a}
+              transform={`rotate(${a})`}
+              d={
+                a % 45 === 0
+                  ? "M0 -34 L-2 -39 L0 -51 L2 -39Z"
+                  : a % 15 === 0
+                    ? "M0 -32V-43"
+                    : "M0 -33V-38"
+              }
+              strokeWidth=".9"
+              fill="currentColor"
+            />
+          ))}
+        </g>
+        <path d="M-126 0H-48M48 0H126M53 -4H81M-53 -4H-81M53 4H68M-53 4H-68" strokeWidth=".7" />
+        {[-92, -61, 61, 92].map((x) => (
           <path
-            d="M0 -23C2 -7 5 -4 20 -1C5 1 3 5 0 21C-3 5 -5 1 -20 -1C-5 -4 -2 -7 0 -23Z"
+            key={x}
+            transform={`translate(${x})`}
             fill="currentColor"
-            stroke="none"
+            d="M0 -4Q0 0 5 0Q0 0 0 4Q0 0 -5 0Q0 0 0 -4"
           />
-          <path d="M-14 -15L0 -7L14 -15L7 -1L14 13L0 6L-14 13L-7 -1Z" />
-          <path d="M0 -10 L3 -1 L0 8 L-3 -1Z" stroke="none" fill="#79502d" />
-        </>
-      )}
-    </svg>
+        ))}
+        <g className="crest-core">
+          {christmas ? (
+            <Snowflake x="-22" y="-22" size="44" strokeWidth="1.2" />
+          ) : (
+            <>
+              <path
+                d="M0 -23C2 -7 5 -4 20 -1C5 1 3 5 0 21C-3 5 -5 1 -20 -1C-5 -4 -2 -7 0 -23Z"
+                fill="currentColor"
+                stroke="none"
+              />
+              <path d="M-14 -15L0 -7L14 -15L7 -1L14 13L0 6L-14 13L-7 -1Z" />
+              <path d="M0 -10 L3 -1 L0 8 L-3 -1Z" stroke="none" fill="#79502d" />
+            </>
+          )}
+        </g>
+      </svg>
+    </div>
   );
 }
 function Frame() {
@@ -177,6 +192,7 @@ export function Tools() {
   }, []);
   return (
     <div className="tools">
+      <MotionToggle />
       <button
         className="circle"
         type="button"
@@ -221,17 +237,93 @@ type MenuProps = {
   busy: boolean;
 };
 export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
-  const christmas = useTheme().theme === "christmas";
+  const { theme, ambient } = useTheme();
+  const christmas = theme === "christmas";
   const [scene, setScene] = useState(0);
+  const [previous, setPrevious] = useState<number | null>(null);
+  const menuRef = useRef<HTMLElement>(null);
+  const rafRef = useRef(0);
   const saved = game && !game.view.status.finished;
   const name = specials[scene];
-  const next = (n: number) => setScene((scene + n + specials.length) % specials.length);
+  const prevName = previous !== null ? specials[previous] : null;
+  const next = (n: number) => {
+    const animate = ambient && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setPrevious(animate ? scene : null);
+    setScene((scene + n + specials.length) % specials.length);
+  };
+  useEffect(() => {
+    if (previous === null) return;
+    const timer = setTimeout(() => setPrevious(null), 900);
+    return () => clearTimeout(timer);
+  }, [previous]);
+  useEffect(() => {
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
+  function handlePointerMove(event: PointerEvent<HTMLElement>) {
+    if (
+      event.pointerType !== "mouse" ||
+      !ambient ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const node = menuRef.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
+    const py = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      node.style.setProperty("--px", px.toFixed(3));
+      node.style.setProperty("--py", py.toFixed(3));
+    });
+  }
+  function handlePointerLeave() {
+    cancelAnimationFrame(rafRef.current);
+    const node = menuRef.current;
+    if (!node) return;
+    node.style.setProperty("--px", "0");
+    node.style.setProperty("--py", "0");
+  }
   return (
-    <main className="menu">
+    <main
+      className="menu"
+      ref={menuRef}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+    >
       <div
-        className={christmas ? "scene village" : `scene ${name}`}
-        style={christmas ? undefined : { backgroundImage: `url(/art/${name}.webp)` }}
-      />
+        className="scene-stage"
+        data-layered={christmas || name === "wonder" ? "true" : undefined}
+        aria-hidden="true"
+      >
+        {christmas ? (
+          <ChristmasScene />
+        ) : (
+          <>
+            {prevName === "wonder" ? (
+              <WonderScene key="prev-wonder" className="outgoing" />
+            ) : (
+              prevName && (
+                <div
+                  key={`prev-${prevName}`}
+                  className={`scene outgoing ${prevName}`}
+                  style={{ backgroundImage: `url(/art/${prevName}.webp)` }}
+                />
+              )
+            )}
+            {name === "wonder" ? (
+              <WonderScene key="wonder" className={prevName ? "active entering" : "active"} />
+            ) : (
+              <div
+                key={name}
+                className={`scene active ${prevName ? "entering " : ""}${name}`}
+                style={{ backgroundImage: `url(/art/${name}.webp)` }}
+              />
+            )}
+          </>
+        )}
+      </div>
       <div className="shade" />
       <Particles />
       <Frame />

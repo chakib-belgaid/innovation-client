@@ -9,10 +9,11 @@ import { type Entry, appendLog, catchUp, restoreLog } from "./log";
 import { useMoveEffects } from "./motion";
 import { NewGame } from "./setup";
 import { Table } from "./table";
-import { GameTheme } from "./theme";
+import { GameTheme, withViewTransition } from "./theme";
 import "./theme.css";
 import "./table.css";
 import "./christmas.css";
+import "./wonder.css";
 
 class Failure extends Error {
   constructor(
@@ -50,7 +51,7 @@ function App() {
   latest.current = { game, entries };
   function open(active: boolean) {
     if (active !== table) location.hash = active ? "play" : "menu";
-    play(active);
+    withViewTransition(() => play(active));
   }
   const refresh = useCallback(async () => {
     fail("");
@@ -141,7 +142,7 @@ function App() {
       setEntries(catalog ? restoreLog(next, catalog) : []);
       navigate(null);
       history.replaceState(null, "", "#play");
-      play(true);
+      withViewTransition(() => play(true));
     } catch (e) {
       setJoinError(e instanceof Error ? e.message : String(e));
     } finally {
