@@ -1,10 +1,10 @@
 # Innovation Web
 
-Play against one to three computer opponents, invite friends to take their seats, or mix both. **New Game** includes Base and lets you add Unseen, Echoes or both. The picker counts only cards with complete effect handlers in the installed engine. You can browse each set in the Card Library.
+Play against one to three computer opponents, invite friends to take their seats, or mix both. **New Game** includes Base and lets you add any combination of Unseen, Echoes, Cities, Artifacts and Figures. The picker counts only cards with complete handlers in the installed engine. You can browse each set in the Card Library.
 
 ## Play locally
 
-Use Bun 1.3.14 and place the existing `innovation` engine checkout beside this repository. Install the engine's workspace dependencies there first. The client loads the engine's Base, Unseen and Echoes plugins, `presets/official.json` for combined games, and the supplied `objects/` bundle, including the SQLite catalog, manifest, glyphs and illustrations. The private bundle stays outside this repository.
+Use Bun 1.3.14 and place the existing `innovation` engine checkout beside this repository. Install the engine's workspace dependencies there first. The client loads the engine's Base, Unseen, Echoes, Cities, Artifacts and Figures plugins, `presets/official.json` for combined games, and the supplied `objects/` bundle, including the SQLite catalog, manifest, glyphs and illustrations. The private bundle stays outside this repository.
 
 ```sh
 bun install --frozen-lockfile
@@ -20,7 +20,7 @@ Open [the table](http://127.0.0.1:4173/) and choose **New Game**. Choose two, th
 - **Sound** starts after a button press. The speaker opens separate volume and mute controls for the original, locally synthesized music and game effects. Both settings persist. Audio pauses when the tab is hidden.
 - **Reduced motion** follows the system setting. Moves still appear in the log when animations are disabled.
 
-Unseen adds a Safe. Open it to see the back of each secret and claim eligible achievements. Echoes adds a Forecast and visible bonuses. The highest visible bonus counts at face value and every other bonus adds one point. Each extension adds five special achievements and raises the winning target by one. The supply shows the total cards left in all active decks for each age.
+Unseen adds a Safe. Open it to see the back of each secret and claim eligible achievements. Echoes adds a Forecast and visible bonuses. Cities adds meld triggers, flag and fountain achievements, and Endorse dogmas. Artifacts adds Display, mandatory free Showcase turns, Museums, and Museum check achievements. Figures adds Karma-powered leaders, Person and Food icons, Auspice and cross-board dogmas, board-color achievements, Age 0 cards, and the five Decrees. The highest visible bonus counts at face value and every other bonus adds one point. Each extension raises the winning target by one; Unseen, Echoes and Cities each add five special achievements, Artifacts adds Museum check achievements, and Figures adds five Decrees. The supply shows the total cards left in all active decks for each age.
 
 The Bun server starts the engine on a private loopback port by default. It keeps each seat’s credentials in a local SQLite database. Each browser receives only its own seat's projection. Each bot chooses from its own legal actions. The game advances while a table is open.
 

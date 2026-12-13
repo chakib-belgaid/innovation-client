@@ -38,7 +38,7 @@ function App() {
   const [catalog, load] = useState<Catalog | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [game, setGame] = useState<Game | null>(null);
-  const prepareEffects = useMoveEffects(game, entries);
+  const prepareEffects = useMoveEffects(game, entries, catalog);
   const [busy, working] = useState(true);
   const [error, fail] = useState("");
   const [screen, navigate] = useState<"library" | "guide" | "new" | null>(null);

@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-import { type Game, type Catalog, needsBot } from "../src/model";
+import {
+  type Game,
+  type Catalog,
+  board,
+  extensions,
+  nameOf,
+  needsBot,
+  pile,
+  promptName,
+} from "../src/model";
 import { choose } from "../server/bot";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -119,24 +128,23 @@ for (const [players, combined] of [
   [4, true],
 ] as const) {
   const shot = (name: string) => (players === 4 ? `${name}-four` : combined ? `${name}-expanded` : name);
-  test(`complete a live match with browser controls · ${players} players · ${combined ? "both extensions" : "base"}`, async ({
+  test(`complete a live match with browser controls · ${players} players · ${combined ? "all extensions" : "base"}`, async ({
     page,
   }) => {
-    test.setTimeout(180000);
+    test.setTimeout(240000);
     await page.goto("/");
     const catalog: Catalog = await (await page.request.get("/api/catalog")).json();
     const create = page.waitForResponse("**/api/new");
     await button(page, "New Game").click();
     if (players === 4) await button(page, "4 players").click();
     if (combined) {
-      await button(page, "Unseen").click();
-      await button(page, "Echoes").click();
+      for (const id of extensions) await button(page, promptName(id)).click();
     }
     await button(page, "Start game").click();
     let game: Game = await (await create).json();
     let capturedChoice = false;
     const played = new Set<string>();
-    for (let i = 0; i < 500 && !game.view.status.finished; i++) {
+    for (let i = 0; i < 650 && !game.view.status.finished; i++) {
       const plan = choose(game, catalog);
       const a = game.legalActions[plan.index];
       played.add(a.type);
@@ -148,19 +156,84 @@ for (const [players, combined] of [
         case "draw":
           await button(page, /Draw · Age|End by draw/).click();
           break;
-        case "meld":
-          await button(page, `Inspect ${catalog.cards[a.card].name}`).click();
-          await button(page, "Meld card").click();
+        case "meld": {
+          const museum = pile(game.view, "museum", "you");
+          const sharedSeat = game.view.seats.find(
+            (s) => s !== "you" && pile(game.view, "hand", s).cards?.includes(a.card),
+          );
+          if (museum.cards?.includes(a.card)) {
+            await button(page, `Museum · ${museum.count}`).last().click();
+            await page
+              .getByRole("dialog")
+              .getByRole("button", { name: new RegExp(catalog.cards[a.card].name) })
+              .first()
+              .click();
+            await button(page, "Meld from Museum").click();
+          } else if (sharedSeat) {
+            if (players > 2) await button(page, `View ${nameOf(game, sharedSeat)}’s board`).click();
+            await button(page, /^Shared hand · /).click();
+            await page
+              .getByRole("dialog")
+              .getByRole("button", { name: new RegExp(catalog.cards[a.card].name) })
+              .first()
+              .click();
+            await button(page, `Meld from ${nameOf(game, sharedSeat)}’s hand`).click();
+          } else {
+            await button(page, `Inspect ${catalog.cards[a.card].name}`).click();
+            await button(page, "Meld card").click();
+          }
           break;
-        case "dogma":
-          await button(page, `You · ${catalog.cards[a.card].name}`).click();
-          await button(page, "Activate dogma").click();
+        }
+        case "dogma": {
+          const owner = a.boardOwner ?? "you";
+          if (owner !== "you" && players > 2)
+            await button(page, `View ${nameOf(game, owner)}’s board`).click();
+          await button(page, `${nameOf(game, owner)} · ${catalog.cards[a.card].name}`).click();
+          if (a.endorseCityColor && a.endorseJunkCard) {
+            const city = board(game.view, "you", a.endorseCityColor).cards?.at(-1);
+            await page
+              .getByRole("dialog")
+              .getByRole("button", {
+                name: `Endorse with ${city ? catalog.cards[city].name : "City"} Junk ${catalog.cards[a.endorseJunkCard].name}`,
+              })
+              .click();
+          } else if (a.auspice) {
+            await button(page, "Activate with Auspice").click();
+          } else {
+            await button(
+              page,
+              owner !== "you" ? `Activate ${nameOf(game, owner)}’s dogma` : "Activate dogma",
+            ).click();
+          }
           break;
+        }
+        case "showcase":
+          await button(page, "Showcase").click();
+          await button(page, a.dogma ? "Showcase with dogma" : "Showcase without dogma").click();
+          break;
+        case "decree": {
+          await button(page, "Issue Decree").click();
+          const label = catalog.decrees?.[a.decreeId]?.name ?? promptName(a.decreeId);
+          const holder = game.view.store.decrees?.[a.decreeId];
+          await button(
+            page,
+            holder && holder !== "you" ? `Return ${label} Decree` : `Issue ${label} Decree`,
+          ).click();
+          break;
+        }
         case "achieve":
           await button(page, "Claim achievement").click();
           if (a.fromSafeIndex !== undefined)
             await page.locator(".secret-options button").nth(a.fromSafeIndex).click();
-          else
+          else if (a.fromBoardColor !== undefined) {
+            const top = board(game.view, "you", a.fromBoardColor).cards?.at(-1);
+            await page
+              .getByRole("dialog")
+              .getByRole("button", {
+                name: new RegExp(top ? catalog.cards[top].name : promptName(a.fromBoardColor)),
+              })
+              .click();
+          } else
             await page
               .locator(".claims button")
               .nth(a.age - 1)

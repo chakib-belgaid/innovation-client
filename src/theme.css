@@ -563,6 +563,8 @@ dialog.wide {
   height: 90dvh;
 }
 dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background-color: #04091900;
   backdrop-filter: blur(0px);
   transition-property: background-color, backdrop-filter, display, overlay;

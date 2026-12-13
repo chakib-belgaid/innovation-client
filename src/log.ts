@@ -27,7 +27,11 @@ function fallback(text: string, id: number, c: Catalog, g: Game): Entry {
   // Longer names first, so "Mia Rose" is never read as "Mia".
   const seats = [...g.view.seats].sort((a, b) => nameOf(g, b).length - nameOf(g, a).length);
   const seat = seats.find((s) => text.startsWith(`${nameOf(g, s)} `)) ?? g.view.viewer;
-  const ref = text.slice(nameOf(g, seat).length).match(/^ (?:melded|activated) (.+)\.$/)?.[1];
+  const ref = text
+    .slice(nameOf(g, seat).length)
+    .match(
+      /^ (?:melded|activated|showcased) (.+?)(?: on (?:.+?’s|your) board)?(?: with (?:Endorse|Auspice)| and activated its dogma)?\.$/,
+    )?.[1];
   const card = ref && Object.values(c.cards).find((card) => card.name === ref);
   return { id, seat, text, details: [], card: card ? card.id : undefined };
 }
@@ -40,7 +44,7 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   const notes: string[] = [];
   const hand = pile(b, "hand", seat).count - pile(a, "hand", seat).count;
   if (hand && !/ (drew|melded) /.test(action)) notes.push(`${signed(hand)} in hand`);
-  for (const zone of ["safe", "forecast"]) {
+  for (const zone of ["safe", "forecast", "display", "museum"]) {
     const delta = pile(b, zone, seat).count - pile(a, zone, seat).count;
     if (delta) notes.push(`${signed(delta)} in ${promptName(zone)}`);
   }
@@ -53,7 +57,13 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   }
   const gained = (b.store.specials[seat] ?? []).filter((id) => !a.store.specials[seat]?.includes(id));
   for (const id of gained) notes.push(`claimed ${c.special?.[id]?.name ?? promptName(id)}`);
-  const claims = achievementCount(b, seat) - achievementCount(a, seat) - gained.length;
+  const decreeGain = Object.entries(b.store.decrees ?? {}).filter(
+    ([id, owner]) => owner === seat && a.store.decrees?.[id as keyof typeof a.store.decrees] !== seat,
+  );
+  for (const [id] of decreeGain)
+    notes.push(`holds ${c.decrees?.[id as keyof typeof c.decrees]?.name ?? promptName(id)} Decree`);
+  const claims =
+    achievementCount(b, seat, c) - achievementCount(a, seat, c) - gained.length - decreeGain.length;
   if (claims && !action.includes(" claimed "))
     notes.push(`${signed(claims)} achievement${Math.abs(claims) === 1 ? "" : "s"}`);
   for (const color of colors) {
@@ -110,7 +120,7 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     entry.card = source?.id;
   } else if (entry.text.endsWith("drew a card.")) {
     const age = drawnAge(a, b);
-    if (age) entry.text = `${name} drew from Age ${age}.`;
+    if (age !== undefined) entry.text = `${name} drew from Age ${age}.`;
   }
   for (const s of b.seats) {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");

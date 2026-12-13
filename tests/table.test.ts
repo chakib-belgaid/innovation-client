@@ -64,4 +64,8 @@ test("dogma previews respect the effect kinds, including ties", () => {
     expect(dogmaPreview([regular], 2, atlas)).toBe("Atlas shares");
     expect(dogmaPreview([demand, regular], 2, atlas)).toBe("Atlas shares");
   }
+  const compel = { kind: "compel", text: "" };
+  expect(dogmaPreview([compel], 3, 2)).toBe("No dogma effects");
+  expect(dogmaPreview([compel], 2, 2)).toBe("Compel applies");
+  expect(dogmaPreview([compel, regular], 2, 3)).toBe("Atlas shares · Compel applies");
 });
