@@ -89,6 +89,28 @@
   .light-rays::before {
     animation: rays-sway 16s ease-in-out infinite alternate;
   }
+  .xmas-stars i {
+    animation: star-twinkle ease-in-out infinite alternate;
+  }
+  .xmas-sun-aura,
+  .xmas-moon-aura {
+    animation: celestial-breathe 9s ease-in-out infinite alternate;
+  }
+  .xmas-mountains-art {
+    animation: xmas-mountain-drift 34s ease-in-out infinite alternate;
+  }
+  .xmas-tree-glow {
+    animation: xmas-tree-breathe 5.6s ease-in-out infinite alternate;
+  }
+  .xmas-tree-star {
+    animation: xmas-star-glint 4.4s ease-in-out infinite alternate;
+  }
+  .xmas-pines-art {
+    animation: xmas-pine-sway 11s ease-in-out infinite alternate;
+  }
+  .xmas-snow-far i {
+    animation: snowfall linear infinite;
+  }
   .astrolabe-halo {
     animation:
       halo-spin 84s linear infinite,
@@ -175,7 +197,8 @@
 }
 
 /* User pause control for persistent ambient motion (WCAG 2.2.2) */
-[data-motion="paused"] .scene-stage {
+[data-motion="paused"] .scene-stage,
+[data-motion="paused"] .xmas-layer {
   transform: none;
 }
 [data-motion="paused"] .light-rays::before,
@@ -183,6 +206,14 @@
 [data-motion="paused"]
   :is(
     .scene.active,
+    .xmas-stars i,
+    .xmas-sun-aura,
+    .xmas-moon-aura,
+    .xmas-mountains-art,
+    .xmas-tree-glow,
+    .xmas-tree-star,
+    .xmas-pines-art,
+    .xmas-snow-far i,
     .astrolabe-halo,
     .crest-ring,
     .crest-core,
@@ -204,7 +235,12 @@
     animation: none;
   }
   .dots i,
-  .set-art img {
+  .set-art img,
+  .xmas-layer,
+  .xmas-sky,
+  .xmas-stars,
+  .xmas-sun,
+  .xmas-moon {
     transition: none;
   }
 }
@@ -243,6 +279,62 @@
     transform: translate3d(calc(var(--px, 0) * -14px - 8px), calc(var(--py, 0) * -9px + 5px), 0)
       scale(1.08) rotate(1.4deg);
     opacity: 1;
+  }
+}
+@keyframes star-twinkle {
+  from {
+    opacity: 0.28;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 0.96;
+    transform: scale(1.22);
+  }
+}
+@keyframes celestial-breathe {
+  from {
+    opacity: 0.76;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+@keyframes xmas-mountain-drift {
+  from {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.035) translate3d(-0.6%, -0.4%, 0);
+  }
+}
+@keyframes xmas-tree-breathe {
+  from {
+    transform: scale(0.94);
+    opacity: calc(var(--tree-glow, 0.9) * 0.72);
+  }
+  to {
+    transform: scale(1.06);
+    opacity: var(--tree-glow, 0.9);
+  }
+}
+@keyframes xmas-star-glint {
+  from {
+    transform: translate(-50%, -50%) scale(0.88);
+    opacity: calc(var(--tree-glow, 0.9) * 0.65);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.16);
+    opacity: var(--tree-glow, 0.95);
+  }
+}
+@keyframes xmas-pine-sway {
+  from {
+    transform: rotate(-0.75deg) translate3d(-4px, 0, 0);
+  }
+  to {
+    transform: rotate(0.75deg) translate3d(5px, -3px, 0);
   }
 }
 @keyframes halo-spin {

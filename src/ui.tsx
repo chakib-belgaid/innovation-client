@@ -19,6 +19,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "
 import { type Channel, cue, setVolume, volume } from "./sound";
 import { type Game, specials, promptName } from "./model";
 import { MotionToggle, Particles, ThemePicker, useTheme } from "./theme";
+import { ChristmasScene } from "./christmas-scene";
 
 export function Modal({
   title,
@@ -291,20 +292,24 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
       onPointerLeave={handlePointerLeave}
     >
       <div className="scene-stage" aria-hidden="true">
-        {!christmas && prevName && (
-          <div
-            key={`prev-${prevName}`}
-            className={`scene outgoing ${prevName}`}
-            style={{ backgroundImage: `url(/art/${prevName}.webp)` }}
-          />
+        {christmas ? (
+          <ChristmasScene />
+        ) : (
+          <>
+            {prevName && (
+              <div
+                key={`prev-${prevName}`}
+                className={`scene outgoing ${prevName}`}
+                style={{ backgroundImage: `url(/art/${prevName}.webp)` }}
+              />
+            )}
+            <div
+              key={name}
+              className={`scene active ${prevName ? "entering " : ""}${name}`}
+              style={{ backgroundImage: `url(/art/${name}.webp)` }}
+            />
+          </>
         )}
-        <div
-          key={christmas ? "village" : name}
-          className={
-            christmas ? "scene village active" : `scene active ${prevName ? "entering " : ""}${name}`
-          }
-          style={christmas ? undefined : { backgroundImage: `url(/art/${name}.webp)` }}
-        />
       </div>
       <div className="shade" />
       <Particles />
