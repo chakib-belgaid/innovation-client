@@ -1,0 +1,211 @@
+.match-layout {
+  --gap: clamp(16px, 2vw, 34px);
+  display: grid;
+  width: min(95%, 1600px);
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(254px, 21vw, 322px);
+  grid-template-areas: "play log";
+  gap: var(--gap);
+  align-items: start;
+}
+.match-layout .playfield {
+  grid-area: play;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.journal {
+  grid-area: log;
+  position: sticky;
+  top: 12px;
+  margin-top: clamp(16px, 2.4vh, 30px);
+  padding: 0 15px 8px;
+  border: 1px solid #e6c48247;
+  border-radius: 11px;
+  background: linear-gradient(158deg, #202136ed, #111421d6 70%);
+  box-shadow:
+    inset 0 0 0 3px #0e10204f,
+    0 8px 26px #09091540;
+  max-height: calc(100svh - 110px);
+  display: flex;
+  flex-direction: column;
+}
+.journal-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--gold);
+  font: 600 16px var(--display);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+}
+.journal-heading svg {
+  width: 18px;
+  height: 18px;
+}
+.journal-heading svg:where(:last-child) {
+  margin-left: auto;
+}
+.journal-heading:hover {
+  color: white;
+}
+.recent {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ad895e transparent;
+  overflow-anchor: none;
+}
+.entries {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.entries li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 0;
+  color: #d9d7e3;
+  --accent: var(--player);
+}
+.entries li + li {
+  border-top: 1px solid #ede2f014;
+}
+.entries li:first-child {
+  color: #fff4d8;
+}
+.actor {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  width: 29px;
+  height: 29px;
+  flex-shrink: 0;
+}
+.actor svg {
+  width: 15px;
+  height: 15px;
+}
+.entries small {
+  display: block;
+  color: var(--accent);
+  font:
+    600 10px Jakarta,
+    sans-serif;
+  letter-spacing: 0.105em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.entries li p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: inherit;
+  margin: 0;
+}
+.entries img {
+  width: 47px;
+  height: 37px;
+  flex: none;
+  margin-left: auto;
+  border-radius: 4px;
+  border: 1px solid #e0b7685c;
+}
+.consequence {
+  display: block;
+  margin-top: 3px;
+  color: #c2bfd1;
+  font-size: 12px;
+  line-height: 1.5;
+}
+@media (min-width: 1041px) and (max-height: 820px) {
+  .match-layout {
+    width: min(95%, 175vh);
+  }
+  .journal {
+    margin-top: 13px;
+    max-height: calc(100svh - 85px);
+  }
+}
+@media (max-width: 1040px) {
+  .match-layout {
+    grid-template-areas: "log" "play";
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    width: 94%;
+  }
+  .journal {
+    flex-direction: row;
+    align-items: center;
+    padding: 7px 10px;
+    margin-top: 10px;
+    top: 3px;
+    z-index: 3;
+    gap: 10px;
+    background: #171b2af7;
+  }
+  .journal-heading {
+    width: auto;
+    flex-shrink: 0;
+    gap: 6px;
+    border: 0;
+    padding: 5px 0;
+    font-size: 13px;
+  }
+  .recent {
+    width: 100%;
+    max-height: 74px;
+  }
+  .recent .entries li {
+    align-items: center;
+    gap: 7px;
+    padding: 2px 0;
+  }
+  .recent .actor {
+    width: 19px;
+    height: 19px;
+  }
+  .recent .actor svg {
+    width: 12px;
+    height: 12px;
+  }
+  .recent .entries li p {
+    font-size: 12px;
+    display: inline;
+  }
+  .recent .consequence {
+    margin: 0;
+    font-size: 11px;
+  }
+  .recent .entries li + li {
+    border: 0;
+  }
+  .recent .entries small,
+  .recent .entries img,
+  .recent .entries li:nth-child(n + 3),
+  .recent .entries li:nth-child(n + 2) .consequence {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .journal {
+    margin-top: 7px;
+    padding: 5px 9px;
+  }
+  .journal-heading {
+    flex-direction: column;
+    gap: 1px;
+    font-size: 11px;
+  }
+  .journal-heading svg:where(:last-child) {
+    display: none;
+  }
+  .match-layout .playfield {
+    gap: 7px;
+    padding-top: 7px;
+  }
+}

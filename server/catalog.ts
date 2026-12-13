@@ -1,0 +1,63 @@
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
+import { type Card, type Catalog, seatOrder } from "../src/model";
+import type { Plugin } from "./rules";
+
+export async function readCatalog(root: string, plugins: Plugin[]): Promise<Catalog> {
+  const [manifest, design, base, sdk] = await Promise.all([
+    Bun.file(join(root, "objects/manifest.json")).json(),
+    Bun.file(join(root, "objects/design/frames-and-glyphs.json")).json(),
+    Bun.file(join(root, "packages/base/cards.json")).json(),
+    import(join(root, "packages/card-sdk/src/index.ts")),
+  ]);
+  const db = new Database(join(root, "objects/catalog.sqlite"), { readonly: true });
+  try {
+    const effects = db.query<Card["effects"][number], [string]>(
+      "SELECT kind, text FROM card_effects WHERE card_id=? ORDER BY ordinal",
+    );
+    const goals = db.query<{ name: string; description: string }, [string]>(
+      "SELECT name,description FROM special_achievements WHERE id=?",
+    );
+    const cards: Catalog["cards"] = {};
+    const sets = {} as Catalog["sets"];
+    const special: Catalog["special"] = {};
+    for (const plugin of plugins) {
+      const set = plugin.manifest.id;
+      const stats = { available: 0, total: plugin.cards.length };
+      sets[set] = stats;
+      for (const id of plugin.config.achievements.special) {
+        const goal = goals.get(id);
+        if (!goal) throw Error(`Missing special achievement ${id}`);
+        special[id] = { ...goal, set };
+      }
+      for (const { id, value, color, featuredIcon, effects: printed } of plugin.cards) {
+        // Match the SDK's isCardImplemented check used when preparing the supply.
+        if (!printed.every((e) => Object.hasOwn(plugin.handlers, sdk.effectHandlerName(id, e.ordinal))))
+          continue;
+        const { name, slots } = manifest.cards[id];
+        cards[id] = {
+          id,
+          set,
+          name,
+          value,
+          color,
+          featured: featuredIcon,
+          slots,
+          effects: effects.all(id),
+        };
+        stats.available++;
+      }
+    }
+    return {
+      maxPlayers: seatOrder.length,
+      cards,
+      sets,
+      special,
+      glyphs: design.resource_paths.entries,
+      motifs: design.hex_paths.entries,
+      visible: base.splayVisibleSlots,
+    };
+  } finally {
+    db.close();
+  }
+}
