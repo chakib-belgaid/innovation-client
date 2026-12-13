@@ -69,7 +69,18 @@ export function ChristmasScene() {
       </div>
 
       <div className="xmas-layer xmas-village">
-        <div className="xmas-village-art" />
+        <div className="xmas-village-stage">
+          <div className="xmas-village-art" />
+          <div className="xmas-tree-wrap">
+            <div className="xmas-tree-inner">
+              <div className="xmas-tree-bounce" />
+              <div className="xmas-tree-shadow" />
+              <div className="xmas-tree-glow" />
+              <div className="xmas-tree-art" />
+              <div className="xmas-tree-star" />
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="xmas-snow-far">
@@ -84,14 +95,6 @@ export function ChristmasScene() {
             }}
           />
         ))}
-      </div>
-
-      <div className="xmas-layer xmas-tree-wrap">
-        <div className="xmas-tree-inner">
-          <div className="xmas-tree-glow" />
-          <div className="xmas-tree-art" />
-          <div className="xmas-tree-star" />
-        </div>
       </div>
 
       <div className="xmas-layer xmas-pines">

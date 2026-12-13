@@ -139,10 +139,19 @@
 }
 .xmas-village {
   inset: -32px;
+  container-type: size;
   transform: translate3d(calc(var(--px, 0) * -20px), calc(var(--py, 0) * -10px), 0);
 }
+.xmas-village-stage {
+  position: absolute;
+  bottom: 0;
+  left: 62%;
+  width: max(100cqw, calc(100cqh * 16 / 9));
+  height: max(100cqh, calc(100cqw * 9 / 16));
+  transform: translateX(-62%);
+}
 .xmas-village-art {
-  background: url("/art/christmas-layer-village.webp") 62% bottom / cover no-repeat;
+  background: url("/art/christmas-layer-village.webp") center / 100% 100% no-repeat;
   filter: var(--village-filter, brightness(0.86));
   transition: filter 1.2s ease;
 }
@@ -160,24 +169,58 @@
   opacity: 0.55;
 }
 .xmas-tree-wrap {
-  inset: auto clamp(5%, 10vw, 15%) clamp(5%, 9.5vh, 13%) auto;
-  width: clamp(230px, min(31vw, 58vh), 500px);
+  position: absolute;
+  left: 59.5%;
+  bottom: 22.8%;
+  width: 27.5%;
   aspect-ratio: 708 / 781;
-  transform: translate3d(calc(var(--px, 0) * -30px), calc(var(--py, 0) * -14px), 0);
+  pointer-events: none;
 }
 .xmas-tree-inner {
   position: relative;
   width: 100%;
   height: 100%;
 }
+.xmas-tree-bounce {
+  position: absolute;
+  left: -14%;
+  right: -14%;
+  bottom: -9%;
+  height: 26%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 48%,
+    rgb(255 186 88 / 0.48) 0%,
+    rgb(245 142 56 / 0.22) 48%,
+    transparent 76%
+  );
+  mix-blend-mode: screen;
+  opacity: var(--tree-glow, 0.92);
+  transition: opacity 1.2s ease;
+}
+.xmas-tree-shadow {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: -1.5%;
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgb(4 14 20 / 0.68) 0%,
+    rgb(6 18 24 / 0.34) 52%,
+    transparent 78%
+  );
+  filter: blur(4px);
+}
 .xmas-tree-glow {
   position: absolute;
-  inset: 6% -12% -6%;
+  inset: 6% -12% -4%;
   border-radius: 50%;
   background: radial-gradient(
     ellipse at 50% 56%,
-    rgb(255 198 102 / 0.52) 0%,
-    rgb(255 152 62 / 0.22) 42%,
+    rgb(255 198 102 / 0.46) 0%,
+    rgb(255 152 62 / 0.2) 42%,
     transparent 74%
   );
   mix-blend-mode: screen;
@@ -188,7 +231,7 @@
   position: absolute;
   inset: 0;
   background: url("/art/christmas-layer-tree.webp") center bottom / contain no-repeat;
-  filter: drop-shadow(0 12px 24px rgb(4 16 18 / 0.62));
+  mask-image: linear-gradient(to bottom, #000 0%, #000 92%, transparent 100%);
 }
 .xmas-tree-star {
   position: absolute;
@@ -372,13 +415,9 @@
   .xmas-mountains-art {
     background-position: 56% 58%;
   }
-  .xmas-village-art {
-    background-position: 74% bottom;
-  }
-  .xmas-tree-wrap {
-    right: 3%;
-    bottom: 11%;
-    width: min(44vw, 202px);
+  .xmas-village-stage {
+    left: 74%;
+    transform: translateX(-74%);
   }
   .xmas-pines {
     inset: -24px 0 -24px -120px;

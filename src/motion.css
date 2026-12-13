@@ -240,7 +240,12 @@
   .xmas-sky,
   .xmas-stars,
   .xmas-sun,
-  .xmas-moon {
+  .xmas-moon,
+  .xmas-mountains-art,
+  .xmas-village-art,
+  .xmas-tree-glow,
+  .xmas-tree-bounce,
+  .xmas-pines-art {
     transition: none;
   }
 }
