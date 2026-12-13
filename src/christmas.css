@@ -1,0 +1,152 @@
+[data-theme="christmas"] {
+  --gold: #ffda91;
+  --pearl: #fff7e2;
+  --line: #f0c67b66;
+  --village: url("/art/christmas-village.webp");
+  --cranberry: linear-gradient(#ac3141, #78162d 85%);
+  --pine: linear-gradient(145deg, #163f39, #092622);
+  color: var(--pearl);
+  background: #061c1a;
+}
+
+.scene.village {
+  left: 0;
+  background-image: var(--village);
+  background-position: 79% 15%;
+  mask-image: none;
+}
+.village + .shade {
+  background:
+    linear-gradient(90deg, #031917cc, #041b1b96 34%, transparent 62%),
+    linear-gradient(0deg, #041a1e87, transparent 26%);
+}
+.snow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.snow i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 5px #d2f3ff;
+  opacity: 0.6;
+}
+.snow i:nth-child(3n) {
+  width: 5px;
+  height: 5px;
+  filter: blur(1px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .snow i {
+    animation: snowfall linear infinite;
+  }
+}
+@keyframes snowfall {
+  0% {
+    opacity: 0;
+    transform: translate(-12px, -20vh);
+  }
+  45% {
+    opacity: 0.85;
+    transform: translate(12px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-5px, 25vh);
+  }
+}
+
+[data-theme="christmas"] .menu {
+  background: #061c1a;
+}
+[data-theme="christmas"] :is(.theme-picker, .circle) {
+  background: #07231fd9;
+}
+[data-theme="christmas"] .circle:hover {
+  background: #275348;
+}
+[data-theme="christmas"] .plaque span {
+  background: var(--pine);
+}
+[data-theme="christmas"] .plaque.primary span,
+[data-theme="christmas"] .theme-picker button[aria-pressed="true"],
+[data-theme="christmas"] .tree[aria-pressed="true"],
+[data-theme="christmas"] .gold {
+  background: var(--cranberry);
+  color: var(--pearl);
+  box-shadow: inset 0 0 0 1px #ffcf8591;
+}
+[data-theme="christmas"] .primary :where(span) svg {
+  color: var(--gold);
+}
+[data-theme="christmas"] .plaque.primary::before,
+[data-theme="christmas"] .plaque.primary::after {
+  filter: brightness(2.5);
+}
+
+[data-theme="christmas"] .table::before {
+  background:
+    linear-gradient(#031915bc, #031917ca 48%, #031815ed),
+    var(--village) 80% center / cover;
+}
+[data-theme="christmas"] .toolbar {
+  background: linear-gradient(#143c33f5, #08261ff5);
+}
+[data-theme="christmas"] .toolbar::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: auto 0 -9px;
+  height: 18px;
+  background:
+    radial-gradient(circle at 25% 50%, #fff8cc 1px, #ffc053 2px, #ffae3455 3px, transparent 9px),
+    radial-gradient(circle at 75% 50%, #ffe1b1 1px, #ec4a44 2px, #ff41412b 4px, transparent 8px);
+  background-size: 88px 100%;
+  background-position: center;
+}
+[data-theme="christmas"] .journal,
+[data-theme="christmas"] dialog,
+[data-theme="christmas"] .actions > button:not(.gold, .can-claim) {
+  background: var(--pine);
+}
+[data-theme="christmas"] .journal-heading,
+[data-theme="christmas"] .dialog-head {
+  background: linear-gradient(90deg, transparent, #ffda910c, transparent);
+}
+[data-theme="christmas"] .decks {
+  background: linear-gradient(90deg, transparent, #06211fbd 18% 82%, transparent);
+}
+[data-theme="christmas"] .decks :where(:not(.active)) strong,
+[data-theme="christmas"]
+  :is(
+    .filters label,
+    .filters select,
+    .set-choice,
+    .seat-picker,
+    .name-field input,
+    .invite input,
+    .invite button,
+    .invites
+  ) {
+  background: #081e1c;
+}
+[data-theme="christmas"] .set-choice[aria-pressed="true"] {
+  background: #52202a;
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .scene.village {
+    top: 4%;
+    height: 56%;
+    background-position: 94% center;
+  }
+  .village + .shade {
+    background: linear-gradient(#061c1a 4%, transparent 14% 30%, #061c1aa1 43%, #061c1a 60%);
+  }
+  [data-theme="christmas"] .title-block {
+    padding-bottom: max(42px, 8svh);
+  }
+}

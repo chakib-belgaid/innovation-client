@@ -204,6 +204,41 @@ p {
   top: 5.6%;
   z-index: 2;
 }
+.theme-picker {
+  position: absolute;
+  left: 4%;
+  top: 5.6%;
+  display: flex;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid #ffdc988c;
+  border-radius: 24px;
+  background: #101528b8;
+  backdrop-filter: blur(8px);
+  z-index: 2;
+}
+.theme-picker button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 15px;
+  min-height: 35px;
+  border-radius: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  color: #ffe9bb;
+}
+.theme-picker svg {
+  width: 16px;
+  height: 16px;
+}
+.theme-picker button:where(:hover) {
+  background: #ffffff19;
+}
+.theme-picker button:where([aria-pressed="true"]) {
+  color: #352333;
+  background: linear-gradient(#ffe8ac, #e6b369);
+}
 .circle {
   width: 43px;
   height: 43px;
@@ -574,6 +609,16 @@ body:has(dialog[open]) {
     top: 25px;
     gap: 8px;
   }
+  .theme-picker {
+    left: 26px;
+    top: 25px;
+  }
+  .theme-picker button {
+    padding: 0 10px;
+    min-height: 30px;
+    gap: 4px;
+    font-size: 12px;
+  }
   .frame {
     inset: 10px;
   }
@@ -616,12 +661,17 @@ body:has(dialog[open]) {
     min-height: 56px;
   }
 }
+@media (max-height: 740px) and (orientation: landscape) {
+  .title-block {
+    padding-block: 92px 36px;
+  }
+}
 @media (max-height: 600px) and (orientation: landscape) {
   .menu {
     min-height: 390px;
   }
   .title-block {
-    padding: 30px 0 40px;
+    padding: 76px 0 24px;
     width: 56%;
   }
   .title-block h1 {
@@ -647,11 +697,21 @@ body:has(dialog[open]) {
     bottom: 8%;
   }
   .menu > .tools {
-    top: 8%;
+    top: 24px;
     right: 6%;
+  }
+  .theme-picker {
+    left: 28%;
+    transform: translateX(-50%);
+    top: 24px;
   }
   .frame {
     inset: 12px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .crest {
+    display: none;
   }
 }
 @media (max-width: 600px) {
@@ -729,6 +789,12 @@ body:has(dialog[open]) {
   height: 34px;
 }
 @media (max-width: 370px) {
+  .theme-picker button {
+    padding: 0 8px;
+  }
+  .theme-picker svg {
+    display: none;
+  }
   .toolbar .tool-group,
   .toolbar .tools {
     gap: 4px;
