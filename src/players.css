@@ -140,9 +140,13 @@
   color: #d5cfc4;
 }
 .lineup svg,
+.choices :where(button[data-player]) svg,
 .opponent-tabs svg {
   height: 17px;
   width: 17px;
+}
+.choices :where(button[data-player]) svg {
+  color: var(--player);
 }
 .opponent-tabs {
   gap: 8px;

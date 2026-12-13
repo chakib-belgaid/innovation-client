@@ -202,26 +202,31 @@ function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean;
       <div className="choices">
         {q.options.map((o) => {
           const [prefix, suffix] = o.id.split(":");
+          const seat = seatOrder.find((s) => s === prefix);
+          const name = seat ? playerName[seat] : promptName(prefix);
           const id = suffix ?? prefix;
           const c = Object.hasOwn(cards, id) ? cards[id] : null;
           const pos = chosen.indexOf(o.id);
           const label = c
             ? c.name
-            : suffix && /^\d+$/.test(id)
-              ? `Card ${Number(id) + 1}`
-              : promptName(id);
+            : !suffix
+              ? name
+              : /^\d+$/.test(id)
+                ? `Card ${Number(id) + 1}`
+                : promptName(id);
           return (
             <button
               type="button"
               key={o.id}
+              data-player={seat}
               aria-pressed={pos >= 0}
               disabled={!o.enabled || busy}
               onClick={() => pick(updatedSelection(q, chosen, o.id))}
             >
+              {seat && !suffix && <Emblem seat={seat} />}
               {c && <img src={`/art/${id}.webp`} alt="" />}
               <span>
-                {suffix &&
-                  `${seatOrder.includes(prefix as Seat) ? playerName[prefix as Seat] : promptName(prefix)} · `}
+                {suffix && `${name} · `}
                 {label}
                 {c && (
                   <small>
