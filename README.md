@@ -124,3 +124,9 @@ bun run test:browser
 ```
 
 Set `PORT=4174` when targeting a separate instance. The integration suite verifies seat visibility and plays combinations of player counts and extensions to terminal states; the Playwright suite covers desktop and 390 px phone layouts, Card Library, reload recovery, splay slot geometry, compact view, Web Audio output, reduced motion and ambient pause, layered themes, clickable log inspection, card family badges, Safe/Forecast/Cities/Artifacts/Figures flows, and full matches.
+
+## License & Disclaimer
+
+The original client and server source code in this repository is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for full terms.
+
+**Unofficial Fan Project Disclaimer:** _Innovation_ and _Innovation Ultimate_ are designed by Carl Chudyk and published by Asmadi Games. This project is an independent, unofficial, non-commercial fan project and has no affiliation with, sponsorship by, or endorsement from Asmadi Games, Carl Chudyk, Board Game Arena (BGA), or any other rights holder. This repository distributes original client/server code, repo-owned theme scenes, and illustrative UI screenshots — no game rules engine, card database, or external asset bundle is distributed here, and this license grants no rights to any third-party intellectual property or trademarks.
