@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 export type SkyPhase = "night" | "dawn" | "day" | "dusk";
+export type SkyPaletteId = "christmas" | "classic";
 
 export type SkyState = {
   phase: SkyPhase;
@@ -118,26 +119,61 @@ export function parseSkyOverride(search: string): number | null {
   return Number(match[1]) + Number(match[2]) / 60;
 }
 
-const NIGHT_TOP: Rgb = [4, 14, 30];
-const NIGHT_MID: Rgb = [10, 32, 60];
-const NIGHT_LOW: Rgb = [18, 52, 82];
-const NIGHT_HORIZON: Rgb = [24, 65, 92];
+type PaletteSet = {
+  night: [Rgb, Rgb, Rgb, Rgb];
+  twilight: [Rgb, Rgb, Rgb, Rgb];
+  day: [Rgb, Rgb, Rgb, Rgb];
+};
 
-const TWILIGHT_TOP: Rgb = [18, 34, 68];
-const TWILIGHT_MID: Rgb = [74, 64, 108];
-const TWILIGHT_LOW: Rgb = [182, 114, 102];
-const TWILIGHT_HORIZON: Rgb = [238, 174, 114];
+const PALETTES: Record<SkyPaletteId, PaletteSet> = {
+  christmas: {
+    night: [
+      [4, 14, 30],
+      [10, 32, 60],
+      [18, 52, 82],
+      [24, 65, 92],
+    ],
+    twilight: [
+      [18, 34, 68],
+      [74, 64, 108],
+      [182, 114, 102],
+      [238, 174, 114],
+    ],
+    day: [
+      [32, 74, 120],
+      [74, 128, 178],
+      [132, 176, 210],
+      [186, 212, 232],
+    ],
+  },
+  classic: {
+    night: [
+      [12, 14, 34],
+      [22, 26, 62],
+      [38, 39, 86],
+      [56, 52, 98],
+    ],
+    twilight: [
+      [44, 34, 86],
+      [112, 68, 128],
+      [208, 118, 122],
+      [248, 186, 122],
+    ],
+    day: [
+      [44, 88, 146],
+      [92, 144, 198],
+      [158, 194, 224],
+      [224, 218, 216],
+    ],
+  },
+};
 
-const DAY_TOP: Rgb = [32, 74, 120];
-const DAY_MID: Rgb = [74, 128, 178];
-const DAY_LOW: Rgb = [132, 176, 210];
-const DAY_HORIZON: Rgb = [186, 212, 232];
-
-/** Compute dynamic Christmas sky palette, celestial positions, and atmospheric layer grading. */
+/** Compute dynamic sky palette, celestial positions, and atmospheric layer grading. */
 export function computeSkyState(
   date = new Date(),
-  options: { timeZone?: string; hourOverride?: number | null } = {},
+  options: { timeZone?: string; hourOverride?: number | null; palette?: SkyPaletteId } = {},
 ): SkyState {
+  const palette = PALETTES[options.palette ?? "christmas"];
   const timeZone = options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const latitude = approximateLatitude(timeZone);
   const { sunrise, sunset } = solarWindow(date, latitude);
@@ -191,15 +227,15 @@ export function computeSkyState(
   const starOpacity = clamp((1 - daylight * 1.35) * (1 - twilight * 0.52), 0, 0.96);
 
   // Blend night -> day base, then warm horizon/mid sky during twilight
-  const baseTop = mixColor(NIGHT_TOP, DAY_TOP, daylight);
-  const baseMid = mixColor(NIGHT_MID, DAY_MID, daylight);
-  const baseLow = mixColor(NIGHT_LOW, DAY_LOW, daylight);
-  const baseHorizon = mixColor(NIGHT_HORIZON, DAY_HORIZON, daylight);
+  const baseTop = mixColor(palette.night[0], palette.day[0], daylight);
+  const baseMid = mixColor(palette.night[1], palette.day[1], daylight);
+  const baseLow = mixColor(palette.night[2], palette.day[2], daylight);
+  const baseHorizon = mixColor(palette.night[3], palette.day[3], daylight);
 
-  const skyTop = mixColor(baseTop, TWILIGHT_TOP, twilight * 0.55);
-  const skyMid = mixColor(baseMid, TWILIGHT_MID, twilight * 0.72);
-  const skyLow = mixColor(baseLow, TWILIGHT_LOW, twilight * 0.85);
-  const skyHorizon = mixColor(baseHorizon, TWILIGHT_HORIZON, twilight * 0.92);
+  const skyTop = mixColor(baseTop, palette.twilight[0], twilight * 0.55);
+  const skyMid = mixColor(baseMid, palette.twilight[1], twilight * 0.72);
+  const skyLow = mixColor(baseLow, palette.twilight[2], twilight * 0.85);
+  const skyHorizon = mixColor(baseHorizon, palette.twilight[3], twilight * 0.92);
 
   // Harmonized atmospheric grading so painted village/mountains/pines match the sky naturally
   const mountainBrightness = lerp(0.58, 1.03, daylight) + twilight * 0.08;
@@ -227,6 +263,8 @@ export function computeSkyState(
     "--village-filter": `brightness(${villageBrightness.toFixed(2)}) contrast(${lerp(1.05, 0.98, daylight).toFixed(2)})`,
     "--pine-filter": `brightness(${pineBrightness.toFixed(2)}) contrast(${lerp(1.04, 0.98, daylight).toFixed(2)})`,
     "--tree-glow": treeGlow.toFixed(2),
+    "--water-tint": rgbCss(skyLow, lerp(0.42, 0.24, daylight)),
+    "--water-glint": rgbCss(skyHorizon, lerp(0.28, 0.36, daylight) + twilight * 0.22),
   } as CSSProperties;
 
   return {

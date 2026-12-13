@@ -20,6 +20,7 @@ import { type Channel, cue, setVolume, volume } from "./sound";
 import { type Game, specials, promptName } from "./model";
 import { MotionToggle, Particles, ThemePicker, useTheme } from "./theme";
 import { ChristmasScene } from "./christmas-scene";
+import { WonderScene } from "./wonder-scene";
 
 export function Modal({
   title,
@@ -291,23 +292,35 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
-      <div className="scene-stage" aria-hidden="true">
+      <div
+        className="scene-stage"
+        data-layered={christmas || name === "wonder" ? "true" : undefined}
+        aria-hidden="true"
+      >
         {christmas ? (
           <ChristmasScene />
         ) : (
           <>
-            {prevName && (
+            {prevName === "wonder" ? (
+              <WonderScene key="prev-wonder" className="outgoing" />
+            ) : (
+              prevName && (
+                <div
+                  key={`prev-${prevName}`}
+                  className={`scene outgoing ${prevName}`}
+                  style={{ backgroundImage: `url(/art/${prevName}.webp)` }}
+                />
+              )
+            )}
+            {name === "wonder" ? (
+              <WonderScene key="wonder" className={prevName ? "active entering" : "active"} />
+            ) : (
               <div
-                key={`prev-${prevName}`}
-                className={`scene outgoing ${prevName}`}
-                style={{ backgroundImage: `url(/art/${prevName}.webp)` }}
+                key={name}
+                className={`scene active ${prevName ? "entering " : ""}${name}`}
+                style={{ backgroundImage: `url(/art/${name}.webp)` }}
               />
             )}
-            <div
-              key={name}
-              className={`scene active ${prevName ? "entering " : ""}${name}`}
-              style={{ backgroundImage: `url(/art/${name}.webp)` }}
-            />
           </>
         )}
       </div>

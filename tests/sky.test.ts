@@ -42,6 +42,25 @@ describe("Christmas celestial sky", () => {
     expect(dusk.twilight).toBeGreaterThan(0.9);
   });
 
+  test("supports distinct Classic dusk/night palette alongside Christmas", () => {
+    const { sunset } = solarWindow(winterDate, approximateLatitude("Europe/Paris"));
+    const xmasDusk = computeSkyState(winterDate, {
+      timeZone: "Europe/Paris",
+      hourOverride: sunset,
+      palette: "christmas",
+    });
+    const classicDusk = computeSkyState(winterDate, {
+      timeZone: "Europe/Paris",
+      hourOverride: sunset,
+      palette: "classic",
+    });
+    expect(classicDusk.phase).toBe("dusk");
+    expect((classicDusk.style as Record<string, string>)["--sky-mid"]).not.toBe(
+      (xmasDusk.style as Record<string, string>)["--sky-mid"],
+    );
+    expect((classicDusk.style as Record<string, string>)["--water-tint"]).toBeDefined();
+  });
+
   test("parses valid ?sky=HH:MM overrides and rejects malformed input", () => {
     expect(parseSkyOverride("?sky=07:30")).toBeCloseTo(7.5);
     expect(parseSkyOverride("?sky=23:15")).toBeCloseTo(23.25);

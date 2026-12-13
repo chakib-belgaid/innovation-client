@@ -13,6 +13,7 @@ import { GameTheme, withViewTransition } from "./theme";
 import "./theme.css";
 import "./table.css";
 import "./christmas.css";
+import "./wonder.css";
 
 class Failure extends Error {
   constructor(

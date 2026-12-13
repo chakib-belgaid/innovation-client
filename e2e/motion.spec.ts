@@ -205,3 +205,94 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
   await page.waitForTimeout(350);
   await page.screenshot({ path: ".data/xmas-day-mobile.png", fullPage: true });
 });
+
+test("layered Classic Wonder scene responds to time of day, parallax, carousel switching, pause, and reduced motion", async ({
+  page,
+}) => {
+  for (const path of [
+    "/art/wonder-layer-mountains.webp",
+    "/art/wonder-layer-pagoda.webp",
+    "/art/wonder-layer-blossom.webp",
+  ]) {
+    const res = await page.request.get(path);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("image/webp");
+  }
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => localStorage.setItem("theme", "classic"));
+
+  await page.goto("/?sky=22:30");
+  await expect(page.locator(".wonder-scene")).toHaveAttribute("data-sky-phase", "night");
+  await expect(page.locator(".wonder-moon")).toHaveCSS("opacity", "1");
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/wonder-night-desktop.png", fullPage: true });
+
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { sunset } = solarWindow(new Date(), approximateLatitude(tz));
+  const totalMinutes = Math.round(sunset * 60);
+  const duskHour = Math.floor(totalMinutes / 60) % 24;
+  const duskMinute = totalMinutes % 60;
+  const duskParam = `${String(duskHour).padStart(2, "0")}:${String(duskMinute).padStart(2, "0")}`;
+
+  await page.goto(`/?sky=${duskParam}`);
+  await expect(page.locator(".wonder-scene")).toHaveAttribute("data-sky-phase", "dusk");
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/wonder-dusk-desktop.png", fullPage: true });
+
+  await page.goto("/?sky=12:15");
+  await expect(page.locator(".wonder-scene")).toHaveAttribute("data-sky-phase", "day");
+  await expect(page.locator(".wonder-sun")).toHaveCSS("opacity", "1");
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/wonder-day-desktop.png", fullPage: true });
+
+  // Verify multi-depth pointer parallax and pause reset.
+  await page.mouse.move(1200, 180);
+  await page.waitForTimeout(120);
+  const shiftedBlossom = await page
+    .locator(".wonder-blossom")
+    .evaluate((el) => getComputedStyle(el).transform);
+  const shiftedMountains = await page
+    .locator(".wonder-mountains")
+    .evaluate((el) => getComputedStyle(el).transform);
+  expect(shiftedBlossom).not.toBe("none");
+  expect(shiftedMountains).not.toBe("none");
+  expect(shiftedBlossom).not.toBe(shiftedMountains);
+
+  const toggle = page.getByRole("button", { name: "Ambient motion" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".wonder-blossom")).toHaveCSS("transform", "none");
+  const pausedRunning = await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a): a is CSSAnimation => a instanceof CSSAnimation && a.playState === "running")
+      .map((a) => a.animationName),
+  );
+  expect(pausedRunning).toEqual([]);
+  await toggle.click();
+
+  // Verify carousel switching away from Wonder and back works cleanly.
+  await page.getByRole("button", { name: "Next illustration" }).click();
+  await expect(page.getByText("Empire", { exact: true })).toBeVisible();
+  await expect(page.locator(".scene.active.empire")).toBeVisible();
+  await page.getByRole("button", { name: "Previous illustration" }).click();
+  await expect(page.getByText("Wonder", { exact: true })).toBeVisible();
+  await expect(page.locator(".wonder-scene.active")).toBeVisible();
+
+  // Verify reduced motion leaves zero running animations on Classic Wonder.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  const reducedWonder = await page.evaluate(() => document.getAnimations().length);
+  expect(reducedWonder).toBe(0);
+
+  // Capture mobile portrait dusk and night screenshots for visual inspection.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/?sky=${duskParam}`);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/wonder-dusk-mobile.png", fullPage: true });
+  await page.goto("/?sky=22:30");
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/wonder-night-mobile.png", fullPage: true });
+});

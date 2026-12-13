@@ -78,12 +78,17 @@
   .scene.active {
     animation: ken-burns 26s ease-in-out infinite alternate;
   }
+  .scene.entering,
+  .wonder-scene.entering {
+    animation: scene-in 0.75s ease-out both;
+  }
   .scene.entering {
     animation:
       scene-in 0.75s ease-out both,
       ken-burns 26s ease-in-out infinite alternate;
   }
-  .scene.outgoing {
+  .scene.outgoing,
+  .wonder-scene.outgoing {
     animation: scene-out 0.75s ease-out both;
   }
   .light-rays::before {
@@ -110,6 +115,28 @@
   }
   .xmas-snow-far i {
     animation: snowfall linear infinite;
+  }
+  .wonder-stars i {
+    animation: star-twinkle ease-in-out infinite alternate;
+  }
+  .wonder-sun-aura,
+  .wonder-moon-aura {
+    animation: celestial-breathe 9s ease-in-out infinite alternate;
+  }
+  .wonder-mountains-art {
+    animation: xmas-mountain-drift 34s ease-in-out infinite alternate;
+  }
+  .wonder-water-glaze {
+    animation: wonder-water-shimmer 7.5s ease-in-out infinite alternate;
+  }
+  .wonder-lantern-glow {
+    animation: xmas-tree-breathe 5.8s ease-in-out infinite alternate;
+  }
+  .wonder-petals i {
+    animation: petal-drift linear infinite;
+  }
+  .wonder-blossom-art {
+    animation: wonder-blossom-sway 10.5s ease-in-out infinite alternate;
   }
   .astrolabe-halo {
     animation:
@@ -198,7 +225,8 @@
 
 /* User pause control for persistent ambient motion (WCAG 2.2.2) */
 [data-motion="paused"] .scene-stage,
-[data-motion="paused"] .xmas-layer {
+[data-motion="paused"] .xmas-layer,
+[data-motion="paused"] .wonder-layer {
   transform: none;
 }
 [data-motion="paused"] .light-rays::before,
@@ -214,6 +242,14 @@
     .xmas-tree-star,
     .xmas-pines-art,
     .xmas-snow-far i,
+    .wonder-stars i,
+    .wonder-sun-aura,
+    .wonder-moon-aura,
+    .wonder-mountains-art,
+    .wonder-water-glaze,
+    .wonder-lantern-glow,
+    .wonder-petals i,
+    .wonder-blossom-art,
     .astrolabe-halo,
     .crest-ring,
     .crest-core,
@@ -245,7 +281,17 @@
   .xmas-village-art,
   .xmas-tree-glow,
   .xmas-tree-bounce,
-  .xmas-pines-art {
+  .xmas-pines-art,
+  .wonder-layer,
+  .wonder-sky,
+  .wonder-stars,
+  .wonder-sun,
+  .wonder-moon,
+  .wonder-mountains-art,
+  .wonder-pagoda-art,
+  .wonder-water-glaze,
+  .wonder-lantern-glow,
+  .wonder-blossom-art {
     transition: none;
   }
 }
@@ -340,6 +386,40 @@
   }
   to {
     transform: rotate(0.75deg) translate3d(5px, -3px, 0);
+  }
+}
+@keyframes wonder-blossom-sway {
+  from {
+    transform: rotate(-1.05deg) translate3d(-4px, -2px, 0);
+  }
+  to {
+    transform: rotate(1.1deg) translate3d(6px, 3px, 0);
+  }
+}
+@keyframes wonder-water-shimmer {
+  from {
+    transform: translate3d(-1.2%, 0, 0) scaleY(0.99);
+    opacity: 0.56;
+  }
+  to {
+    transform: translate3d(1.2%, 0, 0) scaleY(1.02);
+    opacity: 0.86;
+  }
+}
+@keyframes petal-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, -18vh, 0) rotate(0deg);
+  }
+  20% {
+    opacity: 0.78;
+  }
+  55% {
+    transform: translate3d(38px, 12vh, 0) rotate(135deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(96px, 38vh, 0) rotate(280deg);
   }
 }
 @keyframes halo-spin {
