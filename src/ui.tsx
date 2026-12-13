@@ -245,7 +245,8 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
   const name = specials[scene];
   const prevName = previous !== null ? specials[previous] : null;
   const next = (n: number) => {
-    setPrevious(scene);
+    const animate = ambient && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setPrevious(animate ? scene : null);
     setScene((scene + n + specials.length) % specials.length);
   };
   useEffect(() => {

@@ -114,6 +114,7 @@ p {
   pointer-events: none;
 }
 .scene-stage {
+  inset: -14px;
   overflow: hidden;
   transform: translate3d(calc(var(--px, 0) * -10px), calc(var(--py, 0) * -7px), 0);
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
@@ -892,6 +893,17 @@ body:has(dialog[open]) {
   height: 34px;
 }
 @media (max-width: 370px) {
+  .theme-picker {
+    left: 16px;
+  }
+  .menu > .tools {
+    right: 16px;
+    gap: 5px;
+  }
+  .menu .circle {
+    width: 34px;
+    height: 34px;
+  }
   .theme-picker button {
     padding: 0 8px;
   }

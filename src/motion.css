@@ -178,17 +178,17 @@
 [data-motion="paused"] .scene-stage {
   transform: none;
 }
+[data-motion="paused"] .light-rays::before,
+[data-motion="paused"] .plaque.primary span::after,
 [data-motion="paused"]
   :is(
-    .scene,
-    .light-rays::before,
+    .scene.active,
     .astrolabe-halo,
     .crest-ring,
     .crest-core,
     .frame svg,
     .fireflies i,
     .snow i,
-    .plaque.primary span::after,
     .decks .active strong,
     .player[data-active="true"] .player-line h2 svg,
     .turn[data-yours="true"],
@@ -203,6 +203,7 @@
   ::view-transition-new(*) {
     animation: none;
   }
+  .dots i,
   .set-art img {
     transition: none;
   }

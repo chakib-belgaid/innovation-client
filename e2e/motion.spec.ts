@@ -78,17 +78,29 @@ test("living main screen assets, ambient toggle, and reduced motion", async ({ p
 
   await page.screenshot({ path: ".data/menu-classic-desktop.png", fullPage: true });
   await page.getByRole("button", { name: "Christmas" }).click();
+  await expect(page.locator('[data-theme="christmas"]')).toBeVisible();
+  await page.waitForTimeout(420);
   await page.screenshot({ path: ".data/menu-christmas-desktop.png", fullPage: true });
   await page.getByRole("button", { name: "Classic" }).click();
+  await expect(page.locator('[data-theme="classic"]')).toBeVisible();
+  await page.waitForTimeout(420);
 
   const toggle = page.getByRole("button", { name: "Ambient motion" });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  const paused = await page
-    .locator(".astrolabe-halo")
-    .evaluate((el) => el.getAnimations().map((a) => a.playState));
-  expect(paused.every((state) => state === "paused")).toBe(true);
+  const stillRunning = await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a): a is CSSAnimation => a instanceof CSSAnimation && a.playState === "running")
+      .map((a) => a.animationName),
+  );
+  expect(stillRunning).toEqual([]);
+
+  // Scene switching stays immediately visible when ambient motion is paused.
+  await page.getByRole("button", { name: "Next illustration" }).click();
+  await expect(page.getByText("Empire", { exact: true })).toBeVisible();
+  await expect(page.locator(".scene.active.empire")).toHaveCSS("opacity", "1");
 
   await page.reload();
   await expect(page.getByRole("button", { name: "Ambient motion" })).toHaveAttribute(
@@ -103,6 +115,6 @@ test("living main screen assets, ambient toggle, and reduced motion", async ({ p
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
-  const reducedCount = await page.locator(".astrolabe-halo").evaluate((el) => el.getAnimations().length);
+  const reducedCount = await page.evaluate(() => document.getAnimations().length);
   expect(reducedCount).toBe(0);
 });
