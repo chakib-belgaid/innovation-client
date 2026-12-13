@@ -113,8 +113,13 @@ for (const device of ["desktop", "phone"]) {
   });
 }
 
-for (const combined of [false, true]) {
-  test(`complete a live match with browser controls · ${combined ? "both extensions" : "base"}`, async ({
+for (const [players, combined] of [
+  [2, false],
+  [2, true],
+  [4, true],
+] as const) {
+  const shot = (name: string) => (players === 4 ? `${name}-four` : combined ? `${name}-expanded` : name);
+  test(`complete a live match with browser controls · ${players} players · ${combined ? "both extensions" : "base"}`, async ({
     page,
   }) => {
     test.setTimeout(180000);
@@ -122,6 +127,7 @@ for (const combined of [false, true]) {
     const catalog: Catalog = await (await page.request.get("/api/catalog")).json();
     const create = page.waitForResponse("**/api/new");
     await button(page, "New Game").click();
+    if (players === 4) await button(page, "4 players").click();
     if (combined) {
       await button(page, "Unseen").click();
       await button(page, "Echoes").click();
@@ -164,7 +170,7 @@ for (const combined of [false, true]) {
           if (!capturedChoice) {
             await page.reload();
             await expect(page.locator(".choices")).toBeVisible();
-            await capture(page, combined ? "choice-expanded" : "choice");
+            await capture(page, shot("choice"));
             capturedChoice = true;
           }
           await answer(page, game);
@@ -172,11 +178,11 @@ for (const combined of [false, true]) {
       }
       expect((await request).ok()).toBe(true);
       game = await nextTurn(page);
-      if (i === 35) await capture(page, combined ? "midgame-expanded" : "midgame");
+      if (i === 35) await capture(page, shot("midgame"));
     }
     expect(game.view.status.finished).toBe(true);
     await expect(button(page, "New Game")).toBeVisible();
-    await capture(page, combined ? "result-expanded" : "result");
+    await capture(page, shot("result"));
     console.log({
       played: [...played],
       result: game.view.status,

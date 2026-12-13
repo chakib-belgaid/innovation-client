@@ -61,11 +61,11 @@ function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [refresh]);
-  async function start(extensions: Extension[]) {
+  async function start(extensions: Extension[], players: number) {
     if (busy) return;
     working(true);
     try {
-      setGame(await request<Game>("new", { extensions }));
+      setGame(await request<Game>("new", { extensions, ...(players > 2 ? { players } : {}) }));
       navigate(null);
       setEntries([]);
       open(true);

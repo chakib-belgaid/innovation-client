@@ -165,11 +165,21 @@ export function updatedSelection(choice: Prompt, selected: string[], id: string)
   return selected.length < choice.max ? [...selected, id] : selected;
 }
 
-export function dogmaPreview(effects: Card["effects"], ours: number, theirs: number) {
+export function dogmaPreview(
+  effects: Card["effects"],
+  ours: number,
+  theirs: number,
+  other: Seat = "bot",
+  multiple = false,
+) {
   if (ours > theirs) {
-    return effects.some((e) => e.kind === "demand") ? "Demands apply" : "Only you";
+    return effects.some((e) => e.kind === "demand")
+      ? "Demands apply"
+      : multiple
+        ? "No share"
+        : "Only you";
   }
   return effects.some((e) => e.kind === "non_demand" || e.kind === "echo")
-    ? "Atlas shares"
+    ? `${playerName[other]} shares`
     : "No dogma effects";
 }

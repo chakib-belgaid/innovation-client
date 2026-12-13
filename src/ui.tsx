@@ -257,9 +257,13 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
           >
             <span>
               {saved ? <ArrowRight /> : <Play fill="currentColor" />}
-              {saved && game.extensions?.length ? (
+              {saved && (game.extensions?.length || game.view.seats.length > 2) ? (
                 <b className="resume-label">
-                  Continue<small>{game.extensions.map(promptName).join(" + ")}</small>
+                  Continue
+                  <small>
+                    {game.view.seats.length} players ·{" "}
+                    {game.extensions?.map(promptName).join(" + ") || "Base"}
+                  </small>
                 </b>
               ) : saved ? (
                 "Continue"
@@ -315,15 +319,20 @@ export function Guide({ close }: { close: () => void }) {
       <div className="guide">
         <h3>Race for achievements</h3>
         <p>
-          Win with six achievements in the base game. Each extension adds one to the target. Unseen adds
-          a Safe for secrets. Echoes adds a Forecast, bonus points and echo effects that run before
-          dogma.
+          The base game requires six achievements with two players, five with three players and four with
+          four players. Each extension adds one to the target. Unseen adds a Safe for secrets. Echoes
+          adds a Forecast, bonus points and echo effects that run before dogma.
         </p>
         <p>
-          You and Atlas each choose one opening card in secret. Both cards enter play together. The first
-          card alphabetically takes the first turn and gets one action. Each turn after that gives you
-          two actions, in any combination.
+          Everyone chooses one opening card in secret. All cards enter play together. The first card
+          alphabetically takes the first turn. Each turn gives you two actions, except for the first turn
+          (the first two turns in a four-player game), which gives you one.
         </p>
+        <p>
+          Choose an opponent’s name to inspect their board. Claimed special achievements show the owner’s
+          name, color and emblem.
+        </p>
+
         <h3>Draw or meld</h3>
         <p>
           Draw a card at the age of your highest top card, moving up to the next available pile if
@@ -331,9 +340,9 @@ export function Guide({ close }: { close: () => void }) {
         </p>
         <h3>Activate a dogma</h3>
         <p>
-          Choose the top card of a stack to use its effects. Compare its featured symbol across both
-          boards. If Atlas has at least as many, Atlas shares the regular effects before you. If Atlas
-          has fewer, demands apply to Atlas.
+          Choose the top card of a stack to use its effects. Compare its featured symbol with each
+          opponent. Players with at least as many share the regular effects before you. Demands apply to
+          players with fewer.
         </p>
         <p>
           Splay left to reveal the right edge, right to reveal the left edge, or up to reveal the bottom

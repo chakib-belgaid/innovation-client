@@ -19,6 +19,8 @@ import { Face, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
   playerName,
+  actingSeat,
+  opponents,
   seatOrder,
   type Game,
   type Seat,
@@ -394,16 +396,21 @@ function Details({
   const feature = face.featured;
   const dogma = action?.type === "dogma";
   const ours = icons(game.view, "you", c)[feature] ?? 0;
-  const theirs = icons(game.view, "bot", c)[feature] ?? 0;
+  const rivals = opponents(game.view);
   return (
     <Modal title={stack ? `${promptName(face.color)} stack` : "Card details"} close={close}>
       <Face id={current} full exposed={id !== current ? c.visible[splay ?? "none"] : undefined} />
-      {dogma && (
-        <p className="comparison">
-          <SymbolIcon name={feature} />
-          You {ours} · Atlas {theirs} <span>{dogmaPreview(face.effects, ours, theirs)}</span>
-        </p>
-      )}
+      {dogma &&
+        rivals.map((other) => {
+          const theirs = icons(game.view, other, c)[feature] ?? 0;
+          return (
+            <p className="comparison" data-player={other} key={other}>
+              <SymbolIcon name={feature} />
+              You {ours} · {playerName[other]} {theirs}{" "}
+              <span>{dogmaPreview(face.effects, ours, theirs, other, rivals.length > 1)}</span>
+            </p>
+          );
+        })}
       {action && (
         <button className="gold" type="button" disabled={busy} onClick={() => send(index)}>
           {dogma ? "Activate dogma" : "Meld card"}
@@ -468,6 +475,17 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
   const { turn } = v.store;
   const setup = turn.phase === "setup";
   const bot = needsBot(game);
+  const actor = actingSeat(v);
+  const botStatus = v.pending ? `${playerName[actor]}’s choice` : `${playerName[actor]}’s turn`;
+  const rivals = v.seats.filter((s) => s !== "you");
+  // A manual selection stays visible for this turn. Otherwise follow whichever bot acts next.
+  const [inspection, inspect] = useState<{ seat: Seat; turn: number } | null>(null);
+  const focused =
+    inspection?.turn === turn.turnNumber
+      ? inspection.seat
+      : actor !== "you"
+        ? actor
+        : (entries.find((e) => e.seat !== "you")?.seat ?? rivals[0]);
   const [compact, setCompact] = useState(() => localStorage.getItem("compact") === "on");
   const [panel, show] = useState<Panel>(null);
   const [hidden, hide] = useState<number | null>(null);
@@ -482,11 +500,9 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
     send(index, selected);
   };
   const close = () => show(null);
-  const outcome = v.status.winners.includes("you")
-    ? "You won"
-    : v.status.winners.length
-      ? "Atlas won"
-      : "Draw";
+  const outcome = v.status.winners.length
+    ? `${v.status.winners.map((seat) => playerName[seat]).join(" & ")} won`
+    : "Draw";
   return (
     <main className="table">
       <header className="toolbar">
@@ -502,7 +518,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
               : q
                 ? "Your choice"
                 : bot
-                  ? "Atlas’s turn"
+                  ? botStatus
                   : "Your turn"}
           {!setup && !v.status.finished && (
             <small>
@@ -553,7 +569,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
           </div>
           <h1>{bot ? "Revealing cards…" : "Choose your first card"}</h1>
           <p>
-            Both cards are chosen in secret. The card that comes first alphabetically starts the game.
+            All {v.seats.length} players choose in secret. The first card alphabetically starts the game.
           </p>
           <div className="openers">
             {hand.map((id) => (
@@ -581,7 +597,37 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         <div className="match-layout">
           <Journal entries={entries} pending={v.pending} open={() => show("history")} />
           <div className={`playfield ${compact ? "compact" : ""}`}>
-            <Player enabled={game.extensions} compact={compact} v={v} seat="bot" show={show} />
+            <div className="opponent-area">
+              {rivals.length > 1 && (
+                <fieldset className="opponent-tabs" aria-label="Opponent boards">
+                  {rivals.map((seat) => (
+                    <button
+                      key={seat}
+                      type="button"
+                      data-player={seat}
+                      aria-label={`View ${playerName[seat]}’s board`}
+                      aria-pressed={focused === seat}
+                      onClick={() => inspect({ seat, turn: turn.turnNumber })}
+                    >
+                      <Emblem seat={seat} />
+                      {playerName[seat]}
+                      <span data-stat="trophy">
+                        <Trophy aria-hidden="true" />
+                        {v.store.eliminated?.includes(seat) ? "Out" : achievementCount(v, seat)}
+                      </span>
+                    </button>
+                  ))}
+                </fieldset>
+              )}
+              <Player
+                key={focused}
+                enabled={game.extensions}
+                compact={compact}
+                v={v}
+                seat={focused}
+                show={show}
+              />
+            </div>
             <Decks v={v} draw={draw} />
             <Player enabled={game.extensions} compact={compact} v={v} seat="you" show={show} />
             <section className="hand">
@@ -636,7 +682,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
                       onClick={() => draw && submit(actions.indexOf(draw))}
                     >
                       <Plus />
-                      {bot ? "Atlas’s turn" : age ? `Draw · Age ${age}` : "End by draw"}
+                      {bot ? botStatus : age ? `Draw · Age ${age}` : "End by draw"}
                     </button>
                   )}
                   <button
@@ -718,7 +764,8 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
             <Sparkles />
             <h3>{promptName(v.status.reason ?? "Game over")}</h3>
             <p>
-              Achievements · You {achievementCount(v, "you")} · Atlas {achievementCount(v, "bot")}
+              Achievements ·{" "}
+              {v.seats.map((s) => `${playerName[s]} ${achievementCount(v, s)}`).join(" · ")}
             </p>
             <button type="button" className="gold" disabled={busy} onClick={start}>
               New Game

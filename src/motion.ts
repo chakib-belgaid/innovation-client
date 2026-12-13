@@ -12,8 +12,8 @@ type Frame = { game: Game; cards: Map<string, Origin> };
 
 function zone(el: HTMLElement) {
   if (el.matches(".under")) return "covered";
-  if (el.closest(".mine")) return "you";
-  if (el.closest(".opponent")) return "bot";
+  const seat = el.closest<HTMLElement>(".player")?.dataset.player;
+  if (seat) return seat;
   return el.matches(".opener") ? "setup" : "hand";
 }
 function remember(game: Game): Frame {
@@ -135,15 +135,30 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
   if (reduced() || document.hidden) return;
   const deck = draw ? document.querySelector(`[data-deck="${draw}"] strong`) : null;
   if (deck) glint(deck);
+  const focused = document.querySelector<HTMLElement>(".opponent")?.dataset.player;
   const botHand = document.querySelector<HTMLElement>(".opponent [data-stat=hand]");
-  if (botHand && deck && pile(end, "hand", "bot").count > pile(start, "hand", "bot").count) {
-    fly(deck.getBoundingClientRect(), botHand, true);
-  }
+  if (deck)
+    for (const seat of end.seats) {
+      if (seat === "you" || pile(end, "hand", seat).count <= pile(start, "hand", seat).count) continue;
+      const dest =
+        seat === focused
+          ? botHand
+          : document.querySelector<HTMLElement>(`.opponent-tabs [data-player="${seat}"] svg`);
+      if (dest) fly(deck.getBoundingClientRect(), dest, true);
+    }
   for (const target of document.querySelectorAll<HTMLElement>(visibleFaces)) {
     const id = target.dataset.card ?? "";
     const old = previous.cards.get(id);
     const area = zone(target);
     if (area === "setup") continue;
+    // Switching opponent boards must not replay old melds.
+    if (
+      !old &&
+      focused &&
+      target.closest(".opponent") &&
+      start.piles.some((p) => p.seat === focused && p.zone === "board" && p.cards?.includes(id))
+    )
+      continue;
     if (area === "covered") {
       const box = target.getBoundingClientRect();
       const origin =
@@ -158,13 +173,16 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
     if (old?.zone !== area) {
       if (area === "hand")
         target.parentElement?.scrollTo({ left: target.parentElement.scrollWidth, behavior: "instant" });
-      const source = old?.box ?? (area === "bot" && meld ? botHand : deck)?.getBoundingClientRect();
+      const source = old?.box ?? (area === focused && meld ? botHand : deck)?.getBoundingClientRect();
       if (source) fly(source, target);
       else glint(target);
     } else if (dogma && entry.card === id && area === actor) glint(target);
   }
   for (const seat of end.seats) {
-    const row = seat === "you" ? ".mine" : ".opponent";
+    const row =
+      seat === "you" || seat === focused
+        ? `.player[data-player="${seat}"]`
+        : `.opponent-tabs [data-player="${seat}"]`;
     if (pile(start, "score", seat).count !== pile(end, "score", seat).count)
       glint(document.querySelector(`${row} [data-stat=score]`));
     if (claimed.includes(seat)) {

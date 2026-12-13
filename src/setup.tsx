@@ -1,7 +1,8 @@
 import { Check, Layers, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useCards } from "./cards";
-import { extensions, promptName, type Extension, type Game } from "./model";
+import { Emblem } from "./players";
+import { playerName, seatOrder, extensions, promptName, type Extension, type Game } from "./model";
 import { Modal } from "./ui";
 import "./setup.css";
 
@@ -18,10 +19,11 @@ export function NewGame({
 }: {
   game: Game | null;
   busy: boolean;
-  start: (enabled: Extension[]) => void;
+  start: (enabled: Extension[], players: number) => void;
   close: () => void;
 }) {
-  const { sets } = useCards();
+  const { sets, maxPlayers = 2 } = useCards();
+  const [players, setPlayers] = useState(game?.view.seats.length ?? 2);
   const saved = game && !game.view.status.finished;
   const [picked, select] = useState<Extension[]>(game?.extensions ?? []);
   const enabled = extensions.filter((id) => picked.includes(id));
@@ -34,6 +36,38 @@ export function NewGame({
       }}
     >
       <div className="game-setup">
+        {maxPlayers > 2 && (
+          <div className="roster">
+            <div className="player-count">
+              <strong>Players</strong>
+              <fieldset className="seat-picker" aria-label="Player count">
+                {[2, 3, 4].map((n) => (
+                  <button
+                    type="button"
+                    aria-label={`${n} players`}
+                    aria-pressed={players === n}
+                    key={n}
+                    disabled={busy}
+                    onClick={() => setPlayers(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+            <div className="lineup" aria-live="polite">
+              {seatOrder.slice(0, players).map((seat) => (
+                <span key={seat} data-player={seat}>
+                  <Emblem seat={seat} />
+                  {playerName[seat]}
+                </span>
+              ))}
+              <small>
+                {players - 1} {players === 2 ? "bot" : "bots"}
+              </small>
+            </div>
+          </div>
+        )}
         <div className="base-line">
           <Layers size={19} />
           <strong>Base game</strong>
@@ -80,12 +114,8 @@ export function NewGame({
           <span>{enabled.length ? ["Base", ...enabled.map(promptName)].join(" + ") : "Base only"}</span>
           <span>{count} cards</span>
         </div>
-        {saved && (
-          <p className="replace-note">
-            Starting a new game will replace your saved match against Atlas.
-          </p>
-        )}
-        <button type="button" className="gold" disabled={busy} onClick={() => start(enabled)}>
+        {saved && <p className="replace-note">Starting a new game will replace your saved match.</p>}
+        <button type="button" className="gold" disabled={busy} onClick={() => start(enabled, players)}>
           {saved ? <RotateCcw /> : <Play fill="currentColor" />}
           {busy ? "Dealing…" : saved ? "Replace game" : "Start game"}
         </button>

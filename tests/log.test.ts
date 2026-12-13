@@ -48,3 +48,19 @@ test("a choice reports the visible effects, without repeating the dogma or leaki
     details: ["You · blue splayed right", "Atlas · +1 scored card"],
   });
 });
+
+test("the chooser, special achievement owner and winner can all be different seats", () => {
+  const before = position();
+  before.view.seats = ["you", "bot", "bot2", "bot3"];
+  before.view.store.turn.active = 1;
+  before.view.pending = { seat: "bot2", own: false, prompt: "B012.pick" };
+  const after = structuredClone(before);
+  after.view.pending = null;
+  after.view.store.specials.bot3 = ["wonder"];
+  after.view.status = { finished: true, winners: ["bot2"], reason: "card_effect" };
+  expect(describeMove(before, after, catalog)).toMatchObject({
+    seat: "bot2",
+    text: "Sage responded to Writing.",
+    details: ["Iris · claimed Wonder", "Sage won · Card effect"],
+  });
+});
