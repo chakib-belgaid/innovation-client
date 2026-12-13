@@ -19,7 +19,7 @@ import {
   Scale,
 } from "lucide-react";
 import { useState } from "react";
-import { Face, Stack, SymbolIcon, useCards } from "./cards";
+import { Face, SetBadge, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
   type Color,
@@ -390,6 +390,7 @@ function Choice({
               type="button"
               key={o.id}
               data-player={seat}
+              data-set={c?.set}
               aria-pressed={pos >= 0}
               disabled={!o.enabled || busy}
               onClick={() => pick(updatedSelection(q, chosen, o.id))}
@@ -400,8 +401,11 @@ function Choice({
                 {(suffix || karmaMatch) && `${name} · `}
                 {label}
                 {c && (
-                  <small>
-                    Age {c.value} · {c.color}
+                  <small className="choice-meta">
+                    <span>
+                      Age {c.value} · {c.color}
+                    </span>
+                    <SetBadge set={c.set} pill />
                   </small>
                 )}
               </span>
@@ -763,11 +767,18 @@ function Details({
               <button
                 type="button"
                 key={card}
+                data-set={c.cards[card].set}
                 aria-pressed={card === current}
                 onClick={() => focus(card)}
               >
                 <img alt="" src={`/art/${card}.webp`} />
-                {c.cards[card].name} {card === id ? " · Top" : ""}
+                <span className="stack-choice-copy">
+                  <span>
+                    {c.cards[card].name}
+                    {card === id ? " · Top" : ""}
+                  </span>
+                  <SetBadge set={c.cards[card].set} pill />
+                </span>
               </button>
             ))}
           </div>
@@ -827,6 +838,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
         : (entries.find((e) => e.seat !== v.viewer)?.seat ?? rivals[0]);
   const [compact, setCompact] = useState(() => localStorage.getItem("compact") === "on");
   const [panel, show] = useState<Panel>(null);
+  const [logCard, inspectLogCard] = useState<string | null>(null);
   const [hidden, hide] = useState<number | null>(null);
   const [review, reviewGame] = useState(false);
   const hand = pile(v, "hand", v.viewer).cards ?? [];
@@ -840,6 +852,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
   const q = actions[0]?.type === "answer" ? actions[0].choice : null;
   const submit: Send = (index, selected) => {
     show(null);
+    inspectLogCard(null);
     send(index, selected);
   };
   const close = () => show(null);
@@ -956,7 +969,13 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
         </section>
       ) : (
         <div className="match-layout">
-          <Journal entries={entries} pending={v.pending} name={name} open={() => show("history")} />
+          <Journal
+            entries={entries}
+            pending={v.pending}
+            name={name}
+            open={() => show("history")}
+            inspect={inspectLogCard}
+          />
           <div className={`playfield ${compact ? "compact" : ""}`}>
             <div className="opponent-area">
               {rivals.length > 1 && (
@@ -1110,7 +1129,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           {entries.length === 0 ? (
             <p>Choose an opening card to begin.</p>
           ) : (
-            <Entries entries={entries} />
+            <Entries entries={entries} inspect={inspectLogCard} />
           )}
         </Modal>
       )}
@@ -1196,6 +1215,11 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
       )}
       {typeof panel === "object" && panel?.kind === "inspect" && (
         <Details game={game} panel={panel} close={close} busy={busy} send={submit} />
+      )}
+      {logCard && c.cards[logCard] && (
+        <Modal title="Card details" close={() => inspectLogCard(null)}>
+          <Face id={logCard} full />
+        </Modal>
       )}
       {q && hidden !== game.streamSeq && (
         <Choice

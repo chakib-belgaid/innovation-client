@@ -1,7 +1,48 @@
-import { Search } from "lucide-react";
+import { Building2, Compass, EyeOff, Gem, Search, UserRound, Waves } from "lucide-react";
 import { type CSSProperties, createContext, use, useState } from "react";
-import { type Card, type Catalog, exposedSlots, colors, eras, extensions, promptName } from "./model";
+import {
+  type Card,
+  type Catalog,
+  type SetId,
+  exposedSlots,
+  colors,
+  eras,
+  extensions,
+  promptName,
+} from "./model";
 import { Modal } from "./ui";
+
+const setIcons: Record<SetId, typeof Compass> = {
+  base: Compass,
+  unseen: EyeOff,
+  echoes: Waves,
+  cities: Building2,
+  artifacts: Gem,
+  figures: UserRound,
+};
+
+export function SetBadge({
+  set = "base",
+  pill = false,
+  iconOnly = false,
+}: {
+  set?: SetId;
+  pill?: boolean;
+  iconOnly?: boolean;
+}) {
+  const family: SetId = set in setIcons ? set : "base";
+  const Icon = setIcons[family];
+  return (
+    <span
+      className={`set-badge${pill ? " pill" : ""}${iconOnly ? " icon-only" : ""}`}
+      data-set={family}
+      aria-hidden={iconOnly || undefined}
+    >
+      <Icon aria-hidden="true" />
+      {!iconOnly && <span>{promptName(family)}</span>}
+    </span>
+  );
+}
 
 export const Cards = createContext<Catalog | null>(null);
 export function useCards() {
@@ -96,6 +137,7 @@ export function Stack({
             key={id}
             style={{ "--level": i } as CSSProperties}
             data-card={id}
+            data-set={c.cards[id].set ?? "base"}
           >
             <PrintedSlots slots={exposedSlots(c, id, splay, false)} />
           </span>
@@ -126,13 +168,15 @@ export function Face({
   exposed?: string[];
 }) {
   const card = useCards().cards[id];
+  const family = card.set ?? "base";
   return (
-    <span className={`face ${card.color} ${full ? "full" : ""}`} data-set={card.set}>
+    <span className={`face ${card.color} ${full ? "full" : ""}`} data-set={family}>
       <span className="art">
         <img src={`/art/${id}.webp`} loading={lazy ? "lazy" : "eager"} alt="" />
         <b className="age">{card.value}</b>
         <span className="card-title">{card.name}</span>
       </span>
+      <SetBadge set={family} />
       {!compact && <PrintedSlots slots={card.slots} exposed={exposed} />}
       {full && (card.effects.length > 0 || (card.age !== undefined && card.age !== card.value)) && (
         <span className="effects">

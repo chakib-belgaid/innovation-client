@@ -9,15 +9,21 @@ dialog:has(.game-setup) {
     width: min(980px, 94vw);
   }
 }
+.base-line {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklab, var(--set-border, var(--line)) 48%, transparent);
+  border-left: 3px solid var(--set-border, var(--gold));
+  background: color-mix(in oklab, var(--set-bg, #1b1922) 72%, transparent);
+}
 .base-line,
 .set-summary {
   display: flex;
   align-items: center;
   gap: 9px;
 }
-.base-line svg,
 .set-choice small {
-  color: var(--gold);
+  color: var(--set-fg, var(--gold));
 }
 .base-line strong {
   font: 600 17px var(--display);
@@ -66,20 +72,25 @@ dialog:has(.game-setup) {
   text-align: left;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #e6d3ac50;
+  border: 1px solid color-mix(in oklab, var(--set-border, #e6d3ac) 42%, transparent);
+  border-bottom: 3px solid var(--set-border, var(--gold));
   background: #101421;
   line-height: 1.55;
 }
 .set-choice:hover:enabled {
-  border-color: var(--gold);
+  border-color: var(--set-border, var(--gold));
   filter: brightness(1.09);
 }
 .set-choice[aria-pressed="true"] {
-  border-color: var(--gold);
+  border-color: var(--set-border, var(--gold));
   box-shadow:
-    0 0 0 1px var(--gold),
-    0 0 16px #f4c77c23;
-  background: linear-gradient(140deg, #36293b, #292436);
+    0 0 0 1px var(--set-border, var(--gold)),
+    0 0 16px color-mix(in oklab, var(--set-border, #f4c77c) 24%, transparent);
+  background: linear-gradient(
+    140deg,
+    color-mix(in oklab, var(--set-bg, #36293b) 88%, var(--set-border, #f4c77c)),
+    #1c1d2e
+  );
 }
 .set-art {
   position: relative;
@@ -119,9 +130,14 @@ dialog:has(.game-setup) {
 [aria-pressed="true"] .set-check {
   background: var(--gold);
 }
+.set-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 13px 8px;
+}
 .set-art strong {
-  margin: 0 15px 7px;
-  font: 600 24px var(--display);
+  font: 600 22px var(--display);
   text-shadow: 0 1px 4px #050512;
 }
 .set-copy {
@@ -177,9 +193,12 @@ dialog:has(.game-setup) {
   .set-art {
     height: clamp(92px, 17svh, 145px);
   }
+  .set-title-row {
+    margin: 0 9px 6px;
+    gap: 4px;
+  }
   .set-art strong {
     font-size: 19px;
-    margin: 0 9px 5px;
   }
   .set-copy {
     padding: 9px 10px 12px;

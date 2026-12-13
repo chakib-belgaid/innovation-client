@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { position } from "../e2e/table.fixture";
-import { describeMove } from "../src/log";
+import { describeMove, detailSegments, entryTextSegments } from "../src/log";
 import { type Catalog, pile } from "../src/model";
 
 const catalog = {
@@ -10,8 +10,11 @@ const catalog = {
         .view.piles.flatMap((p) => p.cards ?? [])
         .map((id) => [id, { slots: [] }]),
     ),
-    B012: { id: "B012", name: "Writing", slots: [] },
-    B020: { id: "B020", name: "Currency", value: 2 },
+    B012: { id: "B012", set: "base", name: "Writing", slots: [] },
+    B020: { id: "B020", set: "base", name: "Currency", value: 2 },
+    B104: { id: "B104", set: "base", name: "A.I.", value: 10, slots: [] },
+    A055: { id: "A055", set: "artifacts", name: "Almira, Queen of Castile", value: 5, slots: [] },
+    F012: { id: "F012", set: "figures", name: "Plato", value: 2, slots: [] },
   },
   visible: {},
 } as unknown as Catalog;
@@ -116,4 +119,36 @@ test("an opening card is credited to the player who chose it, even before the ho
     seat: "bot",
     text: "You chose an opening card.",
   });
+});
+
+test("log text and detail segmenters link card names with punctuation and avoid player-name collisions", () => {
+  expect(entryTextSegments({ text: "You activated A.I..", card: "B104" }, catalog)).toEqual([
+    { offset: 0, text: "You activated " },
+    { offset: 14, text: "A.I.", card: "B104" },
+    { offset: 18, text: "." },
+  ]);
+  expect(
+    entryTextSegments({ text: "Plato activated Plato on Plato’s board.", card: "F012" }, catalog),
+  ).toEqual([
+    { offset: 0, text: "Plato activated " },
+    { offset: 16, text: "Plato", card: "F012" },
+    { offset: 21, text: " on Plato’s board." },
+  ]);
+  expect(detailSegments("Atlas opened with Writing.", catalog)).toEqual([
+    { offset: 0, text: "Atlas opened with " },
+    { offset: 18, text: "Writing", card: "B012" },
+    { offset: 25, text: "." },
+  ]);
+  expect(
+    detailSegments("Atlas · +1 in hand, Almira, Queen of Castile on top, Writing on top", catalog),
+  ).toEqual([
+    { offset: 0, text: "Atlas · +1 in hand, " },
+    { offset: 20, text: "Almira, Queen of Castile", card: "A055" },
+    { offset: 44, text: " on top, " },
+    { offset: 53, text: "Writing", card: "B012" },
+    { offset: 60, text: " on top" },
+  ]);
+  expect(detailSegments("Plato · +1 in hand, claimed Wonder", catalog)).toEqual([
+    { offset: 0, text: "Plato · +1 in hand, claimed Wonder" },
+  ]);
 });
