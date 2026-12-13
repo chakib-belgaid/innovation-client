@@ -189,11 +189,13 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
   expect(pausedRunning).toEqual([]);
   await toggle.click();
 
-  // Verify reduced motion leaves zero running animations on the Christmas scene.
+  // Verify reduced motion leaves zero running animations and zero transitions on the Christmas scene.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   const reducedXmas = await page.evaluate(() => document.getAnimations().length);
   expect(reducedXmas).toBe(0);
+  await expect(page.locator(".xmas-sky")).toHaveCSS("transition-duration", "0s");
+  await expect(page.locator(".xmas-pines")).toHaveCSS("transition-duration", "0s");
 
   // Capture mobile portrait night and day views for visual inspection.
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -280,13 +282,27 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
   await expect(page.getByText("Wonder", { exact: true })).toBeVisible();
   await expect(page.locator(".wonder-scene.active")).toBeVisible();
 
-  // Verify reduced motion leaves zero running animations on Classic Wonder.
+  // Verify reduced motion leaves zero running animations and zero transitions on Classic Wonder.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   const reducedWonder = await page.evaluate(() => document.getAnimations().length);
   expect(reducedWonder).toBe(0);
+  for (const selector of [
+    ".wonder-sky",
+    ".wonder-layer",
+    ".wonder-stars",
+    ".wonder-sun",
+    ".wonder-moon",
+    ".wonder-mountains-art",
+    ".wonder-pagoda-art",
+    ".wonder-water-glaze",
+    ".wonder-lantern-glow",
+    ".wonder-blossom-art",
+  ]) {
+    await expect(page.locator(selector).first()).toHaveCSS("transition-duration", "0s");
+  }
 
-  // Capture mobile portrait dusk and night screenshots for visual inspection.
+  // Capture mobile portrait night, dusk, and day screenshots for visual inspection.
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/?sky=${duskParam}`);
@@ -295,4 +311,7 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
   await page.goto("/?sky=22:30");
   await page.waitForTimeout(350);
   await page.screenshot({ path: ".data/wonder-night-mobile.png", fullPage: true });
+  await page.goto("/?sky=12:15");
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/wonder-day-mobile.png", fullPage: true });
 });

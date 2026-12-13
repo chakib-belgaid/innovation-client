@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { approximateLatitude, computeSkyState, parseSkyOverride, solarWindow } from "../src/sky";
 
-describe("Christmas celestial sky", () => {
+describe("Celestial sky", () => {
   const winterDate = new Date(2026, 11, 13, 12, 0);
   const summerDate = new Date(2026, 5, 21, 12, 0);
 

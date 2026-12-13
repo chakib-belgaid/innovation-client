@@ -229,3 +229,18 @@
     inset: -26px 0 0 -58px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .wonder-layer,
+  .wonder-sky,
+  .wonder-stars,
+  .wonder-sun,
+  .wonder-moon,
+  .wonder-mountains-art,
+  .wonder-pagoda-art,
+  .wonder-water-glaze,
+  .wonder-lantern-glow,
+  .wonder-blossom-art {
+    transition: none;
+  }
+}

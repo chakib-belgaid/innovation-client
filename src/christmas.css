@@ -432,3 +432,18 @@
     padding-bottom: max(42px, 8svh);
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-layer,
+  .xmas-sky,
+  .xmas-stars,
+  .xmas-sun,
+  .xmas-moon,
+  .xmas-mountains-art,
+  .xmas-village-art,
+  .xmas-tree-glow,
+  .xmas-tree-bounce,
+  .xmas-pines-art {
+    transition: none;
+  }
+}
