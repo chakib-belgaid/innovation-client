@@ -1,5 +1,7 @@
 import {
   BookOpen,
+  Vault,
+  Telescope,
   GalleryVerticalEnd,
   House,
   ScrollText,
@@ -23,6 +25,10 @@ import {
   type Prompt,
   type Special,
   type View,
+  type Extension,
+  supply,
+  bonusPoints,
+  yourPoints,
   colors,
   board,
   icons,
@@ -52,7 +58,7 @@ type TableProps = {
   start: () => void;
 };
 type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string };
-type Panel = Inspect | "history" | "achievements" | "score" | null;
+type Panel = Inspect | "history" | "achievements" | "score" | "forecast" | null;
 const goals: Record<Special, string> = {
   empire: "Show at least three each of castles, crowns, leaves, bulbs, factories and clocks.",
   monument: "Have a demand effect on at least four top cards.",
@@ -62,6 +68,17 @@ const goals: Record<Special, string> = {
 };
 function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: boolean }) {
   const v = game.view;
+  const catalog = useCards();
+  const secrets = (pile(v, "safe", "you").backs ?? []).map((back, fromSafeIndex) => ({
+    ...back,
+    fromSafeIndex,
+  }));
+  const enabled = [
+    ...specials,
+    ...Object.entries(catalog.special ?? {})
+      .filter(([, item]) => item.set !== "base" && game.extensions?.includes(item.set))
+      .map(([id]) => id),
+  ];
   return (
     <>
       <p>
@@ -70,7 +87,9 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
       </p>
       <div className="claims">
         {eras.slice(0, 10).map((age) => {
-          const index = game.legalActions.findIndex((a) => a.type === "achieve" && a.age === age);
+          const index = game.legalActions.findIndex(
+            (a) => a.type === "achieve" && a.age === age && a.fromSafeIndex === undefined,
+          );
           const yours = pile(v, "achievements", "you", String(age)).count;
           const theirs = pile(v, "achievements", "bot", String(age)).count;
           const available = pile(v, "achievementPool", undefined, String(age)).count;
@@ -98,13 +117,40 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
           );
         })}
       </div>
+      {game.extensions?.includes("unseen") && (
+        <>
+          <h3>Your Safe</h3>
+          {!secrets.length && <p>No secrets yet.</p>}
+          <div className="choices secret-options">
+            {secrets.map((back) => {
+              const index = game.legalActions.findIndex(
+                (a) => a.type === "achieve" && a.fromSafeIndex === back.fromSafeIndex,
+              );
+              return (
+                <button
+                  type="button"
+                  className={index >= 0 ? "can-claim" : ""}
+                  key={back.fromSafeIndex}
+                  disabled={busy || index < 0}
+                  onClick={() => send(index)}
+                >
+                  <span>
+                    Secret {back.fromSafeIndex + 1} · {promptName(back.set)} · Age {back.age}
+                  </span>
+                  <span>{index >= 0 ? "Claim" : "Locked"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
       <h3>Special achievements</h3>
-      {specials.map((id) => (
+      {enabled.map((id) => (
         <div key={id} className="special">
           <img src={`/art/${id}.webp`} alt="" />
           <div>
             <b>
-              {promptName(id)} ·{" "}
+              {catalog.special?.[id]?.name ?? promptName(id)} ·{" "}
               {v.store.specialPool.includes(id)
                 ? "Available"
                 : v.store.specials.you.includes(id)
@@ -113,7 +159,10 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
                     ? "Atlas"
                     : "Removed"}
             </b>
-            <p>{goals[id]}</p>
+            <p>
+              {goals[id as Special] ??
+                catalog.special[id].description.split(", or claim via")[0].replace(/\.?$/, ".")}
+            </p>
           </div>
         </div>
       ))}
@@ -182,11 +231,13 @@ function Choice({ q, send, busy, hide }: { q: Prompt; send: Send; busy: boolean;
 }
 function Player({
   v,
+  enabled,
   seat,
   show,
   compact,
 }: {
   compact: boolean;
+  enabled?: Extension[];
   v: View;
   seat: Seat;
   show: (panel: Panel) => void;
@@ -195,7 +246,9 @@ function Player({
   const counts = icons(v, seat, c);
   const score = pile(v, "score", seat);
   const mine = seat === "you";
-  const points = score.cards?.reduce((sum, id) => sum + c.cards[id].value, 0) ?? 0;
+  const points = mine ? yourPoints(v, c) : 0;
+  const safe = pile(v, "safe", seat);
+  const forecast = pile(v, "forecast", seat);
   const name = mine ? "You" : "Atlas";
   return (
     <section className={`player ${mine ? "mine" : "opponent"}`} aria-label={`${name} board`}>
@@ -244,6 +297,34 @@ function Player({
           </button>
         </div>
       </div>
+      {!!enabled?.length && (
+        <div className="extensions-row">
+          {enabled.includes("unseen") &&
+            (mine ? (
+              <button type="button" onClick={() => show("achievements")}>
+                <Vault />
+                Safe · {safe.count}
+              </button>
+            ) : (
+              <span>
+                <Vault />
+                Safe · {safe.count}
+              </span>
+            ))}
+          {enabled.includes("echoes") &&
+            (mine ? (
+              <button type="button" onClick={() => show("forecast")}>
+                <Telescope />
+                Forecast · {forecast.count}
+              </button>
+            ) : (
+              <span>
+                <Telescope />
+                Forecast · {forecast.count}
+              </span>
+            ))}
+        </div>
+      )}
       <div className="stacks">
         {colors.map((color) => {
           const p = board(v, seat, color);
@@ -341,12 +422,12 @@ function Details({
 
 function Decks({ v, draw }: { v: View; draw?: Action }) {
   const next = draw?.type === "draw" ? draw.age : Infinity;
-  const first = eras.find((a) => a >= next && pile(v, "deck", undefined, String(a)).count);
+  const first = eras.find((a) => a >= next && supply(v, a));
   return (
     <section className="decks" aria-label="Supply">
       <span>Ages</span>
       {eras.map((age) => {
-        const count = pile(v, "deck", undefined, String(age)).count;
+        const count = supply(v, age);
         return (
           <div
             key={age}
@@ -375,9 +456,7 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
   const [review, reviewGame] = useState(false);
   const hand = pile(v, "hand", "you").cards ?? [];
   const draw = actions.find((a) => a.type === "draw");
-  const age = eras.find(
-    (age) => draw && age >= draw.age && pile(v, "deck", undefined, String(age)).count,
-  );
+  const age = eras.find((age) => draw && age >= draw.age && supply(v, age));
   const canClaim = actions.some((a) => a.type === "achieve");
   const q = actions[0]?.type === "answer" ? actions[0].choice : null;
   const submit: Send = (index, selected) => {
@@ -449,7 +528,9 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         <section className="opening">
           <div className="edition">
             <i />
-            Age 1{game.extensions?.length ? ` · ${game.extensions.map(promptName).join(" + ")}` : ""}
+            <span className={game.extensions?.length ? "enabled-sets" : ""}>
+              Age 1{game.extensions?.length ? ` · ${game.extensions.map(promptName).join(" + ")}` : ""}
+            </span>
             <i />
           </div>
           <h1>{bot ? "Revealing cards…" : "Choose your first card"}</h1>
@@ -482,9 +563,9 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         <div className="match-layout">
           <Journal entries={entries} pending={v.pending} open={() => show("history")} />
           <div className={`playfield ${compact ? "compact" : ""}`}>
-            <Player compact={compact} v={v} seat="bot" show={show} />
+            <Player enabled={game.extensions} compact={compact} v={v} seat="bot" show={show} />
             <Decks v={v} draw={draw} />
-            <Player compact={compact} v={v} seat="you" show={show} />
+            <Player enabled={game.extensions} compact={compact} v={v} seat="you" show={show} />
             <section className="hand">
               <div className="hand-line">
                 <h3>Your hand · {hand.length}</h3>
@@ -568,11 +649,32 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
           )}
         </Modal>
       )}
+      {panel === "forecast" && (
+        <Modal title="Your Forecast" close={close}>
+          <p>When you meld a card, a forecast card of the same or a lower value can enter play.</p>
+          {pile(v, "forecast", "you").count ? (
+            <div className="gallery">
+              {pile(v, "forecast", "you").cards?.map((id) => (
+                <button type="button" key={id} onClick={() => show({ kind: "inspect", id })}>
+                  <Face id={id} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>Your Forecast is empty.</p>
+          )}
+        </Modal>
+      )}
       {panel === "score" && (
         <Modal title="Your score pile" close={close}>
           <p>
             {achievementCount(v, "you")} achievements · {achievements(v, "you").length} standard ages
           </p>
+          {game.extensions?.includes("echoes") && (
+            <p>
+              {yourPoints(v, c)} total points including {bonusPoints(v, "you", c)} from visible bonuses.
+            </p>
+          )}
           {pile(v, "score", "you").count ? (
             <div className="gallery">
               {pile(v, "score", "you").cards?.map((id) => (

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { Entry } from "./log";
-import { type Game, achievementCount, eras, pile } from "./model";
+import { type Game, achievementCount, drawnAge, pile } from "./model";
 import { cue } from "./sound";
 import "./motion.css";
 
@@ -119,11 +119,7 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
     end = next.view;
   const actor = entry.seat;
   const claimed = end.seats.filter((s) => achievementCount(end, s) > achievementCount(start, s));
-  const draw = eras.find(
-    (age) =>
-      pile(start, "deck", undefined, String(age)).count >
-      pile(end, "deck", undefined, String(age)).count,
-  );
+  const draw = drawnAge(start, end);
   const newTurn = start.store.turn.turnNumber !== end.store.turn.turnNumber;
   const dogma = entry.text.includes(" activated ");
   const meld = entry.text.includes(" melded ") || start.store.turn.phase !== end.store.turn.phase;

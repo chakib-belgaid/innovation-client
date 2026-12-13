@@ -7,7 +7,8 @@ import {
   board,
   achievementCount,
   pile,
-  eras,
+  drawnAge,
+  yourPoints,
   promptName,
 } from "./model";
 
@@ -35,10 +36,11 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   const notes: string[] = [];
   const hand = pile(b, "hand", seat).count - pile(a, "hand", seat).count;
   if (hand && !/ (drew|melded) /.test(action)) notes.push(`${signed(hand)} in hand`);
-  const points = (v: View) =>
-    seat === "you"
-      ? (pile(v, "score", seat).cards ?? []).reduce((sum, id) => sum + c.cards[id].value, 0)
-      : pile(v, "score", seat).count;
+  for (const zone of ["safe", "forecast"]) {
+    const delta = pile(b, zone, seat).count - pile(a, zone, seat).count;
+    if (delta) notes.push(`${signed(delta)} in ${promptName(zone)}`);
+  }
+  const points = (v: View) => (seat === "you" ? yourPoints(v, c) : pile(v, "score", seat).count);
   const score = points(b) - points(a);
   if (score) {
     const unit = seat === "you" ? "point" : "scored card";
@@ -91,9 +93,7 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     entry.text = source ? `${name} responded to ${source.name}.` : `${name} made a choice.`;
     entry.card = source?.id;
   } else if (entry.text.endsWith("drew a card.")) {
-    const age = eras.find(
-      (x) => pile(a, "deck", undefined, String(x)).count > pile(b, "deck", undefined, String(x)).count,
-    );
+    const age = drawnAge(a, b);
     if (age) entry.text = `${name} drew from Age ${age}.`;
   }
   for (const s of ["you", "bot"] as const) {

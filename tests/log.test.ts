@@ -4,7 +4,16 @@ import { describeMove } from "../src/log";
 import { type Catalog, pile } from "../src/model";
 
 const catalog = {
-  cards: { B012: { id: "B012", name: "Writing" }, B020: { id: "B020", name: "Currency", value: 2 } },
+  cards: {
+    ...Object.fromEntries(
+      position()
+        .view.piles.flatMap((p) => p.cards ?? [])
+        .map((id) => [id, { slots: [] }]),
+    ),
+    B012: { id: "B012", name: "Writing", slots: [] },
+    B020: { id: "B020", name: "Currency", value: 2 },
+  },
+  visible: {},
 } as unknown as Catalog;
 
 test("the log reports an actual draw age without naming hidden cards", () => {

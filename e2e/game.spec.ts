@@ -113,62 +113,77 @@ for (const device of ["desktop", "phone"]) {
   });
 }
 
-test("complete a live match with browser controls", async ({ page }) => {
-  test.setTimeout(180000);
-  await page.goto("/");
-  const catalog: Catalog = await (await page.request.get("/api/catalog")).json();
-  const create = page.waitForResponse("**/api/new");
-  await button(page, "New Game").click();
-  await button(page, "Start game").click();
-  let game: Game = await (await create).json();
-  let capturedChoice = false;
-  const played = new Set<string>();
-  for (let i = 0; i < 500 && !game.view.status.finished; i++) {
-    const plan = choose(game, catalog);
-    const a = game.legalActions[plan.index];
-    played.add(a.type);
-    const request = page.waitForResponse("**/api/move");
-    switch (a.type) {
-      case "initial_meld":
-        await button(page, `Meld ${catalog.cards[a.card].name}`).click();
-        break;
-      case "draw":
-        await button(page, /Draw · Age|End by draw/).click();
-        break;
-      case "meld":
-        await button(page, `Inspect ${catalog.cards[a.card].name}`).click();
-        await button(page, "Meld card").click();
-        break;
-      case "dogma":
-        await button(page, `You · ${catalog.cards[a.card].name}`).click();
-        await button(page, "Activate dogma").click();
-        break;
-      case "achieve":
-        await button(page, "Claim achievement").click();
-        await page
-          .locator(".claims button")
-          .nth(a.age - 1)
-          .click();
-        break;
-      case "answer":
-        if (!capturedChoice) {
-          await page.reload();
-          await expect(page.locator(".choices")).toBeVisible();
-          await capture(page, "choice");
-          capturedChoice = true;
-        }
-        await answer(page, game);
-        break;
+for (const combined of [false, true]) {
+  test(`complete a live match with browser controls · ${combined ? "both extensions" : "base"}`, async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    await page.goto("/");
+    const catalog: Catalog = await (await page.request.get("/api/catalog")).json();
+    const create = page.waitForResponse("**/api/new");
+    await button(page, "New Game").click();
+    if (combined) {
+      await button(page, "Unseen").click();
+      await button(page, "Echoes").click();
     }
-    expect((await request).ok()).toBe(true);
-    game = await nextTurn(page);
-    if (i === 35) await capture(page, "midgame");
-  }
-  expect(game.view.status.finished).toBe(true);
-  await expect(button(page, "New Game")).toBeVisible();
-  await capture(page, "result");
-  console.log({ played: [...played], result: game.view.status, turn: game.view.store.turn.turnNumber });
-});
+    await button(page, "Start game").click();
+    let game: Game = await (await create).json();
+    let capturedChoice = false;
+    const played = new Set<string>();
+    for (let i = 0; i < 500 && !game.view.status.finished; i++) {
+      const plan = choose(game, catalog);
+      const a = game.legalActions[plan.index];
+      played.add(a.type);
+      const request = page.waitForResponse("**/api/move");
+      switch (a.type) {
+        case "initial_meld":
+          await button(page, `Meld ${catalog.cards[a.card].name}`).click();
+          break;
+        case "draw":
+          await button(page, /Draw · Age|End by draw/).click();
+          break;
+        case "meld":
+          await button(page, `Inspect ${catalog.cards[a.card].name}`).click();
+          await button(page, "Meld card").click();
+          break;
+        case "dogma":
+          await button(page, `You · ${catalog.cards[a.card].name}`).click();
+          await button(page, "Activate dogma").click();
+          break;
+        case "achieve":
+          await button(page, "Claim achievement").click();
+          if (a.fromSafeIndex !== undefined)
+            await page.locator(".secret-options button").nth(a.fromSafeIndex).click();
+          else
+            await page
+              .locator(".claims button")
+              .nth(a.age - 1)
+              .click();
+          break;
+        case "answer":
+          if (!capturedChoice) {
+            await page.reload();
+            await expect(page.locator(".choices")).toBeVisible();
+            await capture(page, combined ? "choice-expanded" : "choice");
+            capturedChoice = true;
+          }
+          await answer(page, game);
+          break;
+      }
+      expect((await request).ok()).toBe(true);
+      game = await nextTurn(page);
+      if (i === 35) await capture(page, combined ? "midgame-expanded" : "midgame");
+    }
+    expect(game.view.status.finished).toBe(true);
+    await expect(button(page, "New Game")).toBeVisible();
+    await capture(page, combined ? "result-expanded" : "result");
+    console.log({
+      played: [...played],
+      result: game.view.status,
+      turn: game.view.store.turn.turnNumber,
+    });
+  });
+}
 
 test("previews show a blocked demand and an unshared regular effect", async ({ page }) => {
   // A fixed public position keeps both icon comparisons reproducible despite shuffled deals.

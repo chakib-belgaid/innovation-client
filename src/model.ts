@@ -32,6 +32,7 @@ export type Pile = {
   key?: string;
   count: number;
   cards?: string[];
+  backs?: { age: number; set: SetId }[];
   attrs: { splay?: string };
 };
 export type Prompt = {
@@ -98,17 +99,44 @@ export function exposedSlots(catalog: Catalog, id: string, splay: string, top: b
   return top ? slots : slots.filter(({ slot }) => catalog.visible[splay]?.includes(slot));
 }
 
+function visibleSlots(v: View, seat: Seat, catalog: Catalog) {
+  return colors.flatMap((color) => {
+    const p = board(v, seat, color);
+    return (
+      p.cards?.flatMap((id, i, ids) =>
+        exposedSlots(catalog, id, p.attrs.splay ?? "none", i === ids.length - 1),
+      ) ?? []
+    );
+  });
+}
 export function icons(v: View, seat: Seat, catalog: Catalog) {
   const result: Record<string, number> = {};
-  for (const color of colors) {
-    const p = board(v, seat, color);
-    p.cards?.forEach((id, i, ids) => {
-      for (const { icon } of exposedSlots(catalog, id, p.attrs.splay ?? "none", i === ids.length - 1)) {
-        if (icon && icon !== "hex") result[icon] = (result[icon] ?? 0) + 1;
-      }
-    });
+  for (const { icon } of visibleSlots(v, seat, catalog)) {
+    if (icon && icon !== "hex") result[icon] = (result[icon] ?? 0) + 1;
   }
   return result;
+}
+// The Echoes score modifier counts the highest visible bonus and one per other bonus.
+export function bonusPoints(v: View, seat: Seat, catalog: Catalog) {
+  const values = visibleSlots(v, seat, catalog).flatMap((s) =>
+    s.icon === "bonus" && s.bonus_points != null ? [s.bonus_points] : [],
+  );
+  return values.length ? Math.max(...values) + values.length - 1 : 0;
+}
+export function yourPoints(v: View, c: Catalog) {
+  return (pile(v, "score", "you").cards ?? []).reduce(
+    (sum, id) => sum + c.cards[id].value,
+    bonusPoints(v, "you", c),
+  );
+}
+export function supply(v: View, age: number) {
+  return ["deck", "unseenDeck", "echoesDeck"].reduce(
+    (sum, zone) => sum + pile(v, zone, undefined, String(age)).count,
+    0,
+  );
+}
+export function drawnAge(before: View, after: View) {
+  return eras.find((age) => supply(before, age) > supply(after, age));
 }
 export function needsBot(g: Snapshot) {
   return !g.view.status.finished && g.legalActions.length === 0;
@@ -127,5 +155,7 @@ export function dogmaPreview(effects: Card["effects"], ours: number, theirs: num
   if (ours > theirs) {
     return effects.some((e) => e.kind === "demand") ? "Demands apply" : "Only you";
   }
-  return effects.some((e) => e.kind === "non_demand") ? "Atlas shares" : "No dogma effects";
+  return effects.some((e) => e.kind === "non_demand" || e.kind === "echo")
+    ? "Atlas shares"
+    : "No dogma effects";
 }

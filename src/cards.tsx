@@ -9,8 +9,27 @@ export function useCards() {
   if (!c) throw new Error("Missing card catalog");
   return c;
 }
-export function SymbolIcon({ name, motif }: { name: string; motif?: string }) {
+export function SymbolIcon({
+  name,
+  motif,
+  value,
+}: {
+  name: string;
+  motif?: string;
+  value?: number | null;
+}) {
   const c = useCards();
+  if (name === "bonus")
+    return (
+      <span
+        className="symbol bonus"
+        role="img"
+        aria-label={value == null ? "Bonus" : `Bonus ${value}`}
+        title="Bonus"
+      >
+        {value ?? "+"}
+      </span>
+    );
   const glyph = motif ? c.motifs[motif] : c.glyphs[name];
   return (
     <span className={`symbol ${name}`} title={motif ?? name}>
@@ -34,13 +53,13 @@ export function SymbolIcon({ name, motif }: { name: string; motif?: string }) {
 function PrintedSlots({ slots, exposed }: { slots: Card["slots"]; exposed?: string[] }) {
   return (
     <span className="symbols">
-      {slots.map(({ slot, icon, motif }) => (
+      {slots.map(({ slot, icon, motif, bonus_points }) => (
         <span
           data-slot={slot}
           key={slot}
           className={exposed && !exposed.includes(slot) ? "covered" : ""}
         >
-          <SymbolIcon name={icon} motif={motif} />
+          <SymbolIcon name={icon} motif={motif} value={bonus_points} />
         </span>
       ))}
     </span>
@@ -113,8 +132,9 @@ export function Face({
         <span className="effects">
           {card.effects.map((effect) => (
             <span key={effect.text}>
-              <SymbolIcon name={card.featured} />
+              <SymbolIcon name={effect.kind === "echo" ? "echo" : card.featured} />
               <span>
+                {effect.kind === "echo" && <b>Echo · </b>}
                 {effect.kind === "demand" ? (
                   <>
                     <b>I demand</b>

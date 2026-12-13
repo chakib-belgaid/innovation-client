@@ -237,6 +237,49 @@
     linear-gradient(180deg, #0d1323bf, #111527da 46%, #0a111ef5),
     url("/art/wonder.webp") center center / cover;
 }
+.symbol.bonus {
+  background: #ffe295;
+  font-weight: 800;
+  color: #382038;
+  border: 1px solid #995730;
+}
+.symbol.echo .details {
+  stroke: currentColor;
+}
+.symbol.echo {
+  --symbol: #374d88;
+}
+.extensions-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--gold);
+  margin: 0 0 5px;
+}
+.extensions-row > :is(button, span) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+}
+.extensions-row :where(button:hover) {
+  color: white;
+}
+.extensions-row svg {
+  width: 15px;
+  height: 15px;
+}
+.choices.secret-options :where(button) {
+  justify-content: space-between;
+  padding: 12px;
+}
+.secret-options :where(button:disabled) {
+  opacity: 0.85;
+}
+.opening .edition .enabled-sets {
+  letter-spacing: 0.13em;
+}
 .toolbar,
 .stats,
 .tool-group,
