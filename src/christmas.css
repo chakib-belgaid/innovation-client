@@ -26,6 +26,10 @@
   pointer-events: none;
   z-index: -1;
 }
+.table .snow {
+  position: fixed;
+  overflow: hidden;
+}
 .snow i {
   position: absolute;
   width: 3px;

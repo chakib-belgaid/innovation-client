@@ -16,7 +16,7 @@ Open [the table](http://127.0.0.1:4173/) and choose **New Game**. Choose two, th
 - **Opponent boards** follow the active player. Select a name to inspect that board for the rest of the turn. Each seat keeps its color on every screen: gold for the host, then blue, green and purple (Atlas, Sage and Iris when bots play them). Names and emblems identify the players alongside the colors.
 - **Game log** shows recent moves beside the board or above it on smaller screens. Open it for up to 100 entries. Turn numbers and effect details survive a reload in the same tab. In a new tab the log starts with the server's shorter action summaries.
 - **Compact view** beside your hand hides the exposed edges and individual symbols on the board. The totals beside each player still count exactly the slots revealed by the engine's splay rules. Open a stack to inspect all its cards and see the exposed symbols. The browser remembers your view.
-- **Theme** defaults to Classic. Select **Christmas** on the main menu or use the tree button during play. The browser remembers your choice. Each player can choose independently. Snow falls only on the menu and stays still with reduced motion.
+- **Theme** defaults to Classic. Select **Christmas** on the main menu or use the tree button during play. A bell carol plays from the menu through the match, and snow falls behind the cards. Reduced motion keeps the snow still. Each browser remembers its own choice.
 - **Sound** starts after a button press. The speaker opens separate volume and mute controls for the original, locally synthesized music and game effects. Both settings persist. Audio pauses when the tab is hidden.
 - **Reduced motion** follows the system setting. Moves still appear in the log when animations are disabled.
 

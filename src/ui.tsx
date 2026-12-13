@@ -18,7 +18,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Channel, cue, setVolume, volume } from "./sound";
 import { type Game, specials, promptName } from "./model";
-import { ThemePicker, useTheme } from "./theme";
+import { Particles, ThemePicker, useTheme } from "./theme";
 
 export function Modal({
   title,
@@ -233,19 +233,7 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
         style={christmas ? undefined : { backgroundImage: `url(/art/${name}.webp)` }}
       />
       <div className="shade" />
-      <div className={christmas ? "snow" : "fireflies"} aria-hidden="true">
-        {Array.from({ length: 30 }, (_, i) => i + 1).map((i) => (
-          <i
-            key={i}
-            style={{
-              left: `${(i * 53) % 97}%`,
-              top: `${christmas ? (i * 29) % 100 : 32 + ((i * 29) % 65)}%`,
-              animationDelay: `-${i * 1.35}s`,
-              animationDuration: `${7 + (i % 8)}s`,
-            }}
-          />
-        ))}
-      </div>
+      <Particles />
       <Frame />
       <ThemePicker />
       <Tools />

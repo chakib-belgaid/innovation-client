@@ -1,3 +1,7 @@
+import { carol } from "./carol";
+import { pluck, tone } from "./instruments";
+import type { Theme } from "./theme";
+
 /** A 32-bar score for plucked strings, sustained fifths and a high bell. */
 const beat = 60 / 70;
 const bar = 4 * beat;
@@ -49,73 +53,58 @@ const melody = [
   [0, 69, 2, 71, 4, 76, 7, 74],
   [0, 74],
 ];
-function tone(
-  bus: AudioNode,
-  pitch: number,
-  time: number,
-  level: number,
-  attack: number,
-  tail: number,
-  partial = 1,
-) {
-  const ctx = bus.context;
-  const voice = ctx.createOscillator(),
-    gain = ctx.createGain();
-  voice.frequency.value = 440 * 2 ** ((pitch - 69) / 12) * partial;
-  voice.connect(gain).connect(bus);
-  gain.gain.setValueAtTime(0, time);
-  gain.gain.linearRampToValueAtTime(level, time + attack);
-  gain.gain.exponentialRampToValueAtTime(0.00005, time + attack + tail);
-  voice.start(time);
-  voice.stop(time + attack + tail + 0.02);
+function classicBar(harp: AudioNode, lead: AudioNode, index: number, t: number) {
+  const chord = chords[progression[index]];
+  for (const [i, n] of chord.slice(0, 3).entries()) {
+    tone(harp, n, t, 0.095 / (i + 1), 0.85, bar * 2);
+    tone(lead, n, t, 0.075 / (i + 1), 1.1, bar * 1.9, 1.003);
+  }
+  const pattern = index % 2 === 0 ? [0, 2, 1, 3, 4] : [0, 1, 3, 2];
+  for (const [i, v] of pattern.entries()) {
+    pluck(harp, chord[v], t + ([0, 1, 2, 4, 6][i] * beat) / 2, 0.095 - i * 0.012);
+  }
+  const phrase = melody[index];
+  for (let i = 0; i < phrase.length; i += 2) {
+    const onset = t + (phrase[i] * beat) / 2 + 0.035;
+    pluck(lead, phrase[i + 1], onset, 0.125);
+    if (i === 0 && index % 4 === 0) tone(lead, phrase[i + 1] + 12, onset, 0.03, 0.05, 4);
+  }
 }
 
-function pluck(bus: AudioNode, pitch: number, t: number, gain: number) {
-  tone(bus, pitch, t, gain, 0.014, 2.7);
-  tone(bus, pitch, t, gain * 0.34, 0.006, 1.3, 2.003);
-  tone(bus, pitch, t, gain * 0.13, 0.004, 0.8, 3.012);
-}
+const scores = {
+  classic: { length: progression.length, duration: bar, delay: beat * 0.75, play: classicBar },
+  christmas: carol,
+};
 
-function instrument(ctx: AudioContext, output: AudioNode, pan: number) {
+function instrument(ctx: AudioContext, output: AudioNode, pan: number, delay: number) {
   const stereo = ctx.createStereoPanner();
   stereo.pan.value = pan;
   stereo.connect(output);
   const echo = ctx.createDelay(),
     returnGain = ctx.createGain();
-  echo.delayTime.value = beat * 0.75;
+  echo.delayTime.value = delay;
   returnGain.gain.value = 0.18;
   stereo.connect(echo).connect(returnGain).connect(echo);
   returnGain.connect(output);
-  return stereo;
+  return { input: stereo, echo };
 }
-function score(ctx: AudioContext, output: GainNode) {
-  const harp = instrument(ctx, output, -0.32),
-    lead = instrument(ctx, output, 0.25);
+function score(ctx: AudioContext, output: GainNode, theme: Theme) {
+  const song = scores[theme];
+  const track = ctx.createGain();
+  track.connect(output);
+  const harp = instrument(ctx, track, -0.32, song.delay),
+    lead = instrument(ctx, track, 0.25, song.delay);
   let index = 0,
     next = 0,
     timer: number | undefined;
   function schedule() {
     if (ctx.state !== "running" || next > ctx.currentTime + 0.5) return;
     const t = Math.max(next, ctx.currentTime + 0.04);
-    const chord = chords[progression[index]];
-    for (const [i, n] of chord.slice(0, 3).entries()) {
-      tone(harp, n, t, 0.095 / (i + 1), 0.85, bar * 2);
-      tone(lead, n, t, 0.075 / (i + 1), 1.1, bar * 1.9, 1.003);
-    }
-    const pattern = index % 2 === 0 ? [0, 2, 1, 3, 4] : [0, 1, 3, 2];
-    for (const [i, v] of pattern.entries()) {
-      pluck(harp, chord[v], t + ([0, 1, 2, 4, 6][i] * beat) / 2, 0.095 - i * 0.012);
-    }
-    const phrase = melody[index];
-    for (let i = 0; i < phrase.length; i += 2) {
-      const onset = t + (phrase[i] * beat) / 2 + 0.035;
-      pluck(lead, phrase[i + 1], onset, 0.125);
-      if (i === 0 && index % 4 === 0) tone(lead, phrase[i + 1] + 12, onset, 0.03, 0.05, 4);
-    }
-    next = t + bar;
-    index = (index + 1) % progression.length;
+    song.play(harp.input, lead.input, index, t);
+    next = t + song.duration;
+    index = (index + 1) % song.length;
   }
-  return (enabled: boolean) => {
+  function play(enabled: boolean) {
     if (enabled && timer === undefined) {
       schedule();
       timer = window.setInterval(schedule, 180);
@@ -123,7 +112,18 @@ function score(ctx: AudioContext, output: GainNode) {
       clearInterval(timer);
       timer = undefined;
     }
-  };
+  }
+  function retire() {
+    play(false);
+    // A whole bar may already be queued. Fade those notes and break both echo loops.
+    track.gain.setTargetAtTime(0, ctx.currentTime, 0.025);
+    window.setTimeout(() => {
+      track.disconnect();
+      harp.echo.disconnect();
+      lead.echo.disconnect();
+    }, 200);
+  }
+  return { theme, play, retire };
 }
 
 export type Channel = "music" | "effects";
@@ -148,12 +148,16 @@ function mixer() {
   effects.gain.value = 0;
   music.connect(ctx.destination);
   effects.connect(ctx.destination);
-  const play = score(ctx, music);
+  let current = score(ctx, music, musicTheme);
   function update() {
+    if (current.theme !== musicTheme) {
+      current.retire();
+      current = score(ctx, music, musicTheme);
+    }
     const paused = document.hidden || (!volume("music") && !volume("effects"));
     music.gain.setTargetAtTime(volume("music") / 100, ctx.currentTime, 0.045);
     effects.gain.setTargetAtTime(volume("effects") / 100, ctx.currentTime, 0.012);
-    play(!paused && !!volume("music"));
+    current.play(!paused && !!volume("music"));
     if (paused) {
       void ctx.suspend();
       return;
@@ -164,6 +168,12 @@ function mixer() {
   return { ctx, update, effects };
 }
 let engine: ReturnType<typeof mixer> | undefined;
+let musicTheme: Theme = "classic";
+
+export function setMusicTheme(theme: Theme) {
+  musicTheme = theme;
+  engine?.update();
+}
 
 // Call from an actual user gesture. Never start sound on page load or a bot timer.
 export function unlockSound() {
