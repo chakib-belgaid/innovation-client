@@ -24,6 +24,13 @@ test("all 32 extension combinations start cleanly against the live engine", asyn
     expect(catalog.sets.cities.available).toBe(115);
     expect(catalog.sets.artifacts.available).toBe(115);
     expect(catalog.sets.figures.available).toBe(130);
+    expect(catalog.visible).toEqual({
+      none: [],
+      left: ["topRight", "bottomRight"],
+      right: ["topLeft", "bottomLeft"],
+      up: ["bottomLeft", "bottomCenter", "bottomRight"],
+      aslant: ["topLeft", "bottomLeft", "bottomCenter", "bottomRight"],
+    });
     for (const enabled of allCombos) {
       const game = await api.start("combo", enabled, 2);
       expect(game.extensions).toEqual(enabled);
@@ -101,9 +108,10 @@ for (const [players, enabled] of fullMatches) {
           enabled.includes("figures") &&
           view.store.turn.phase === "playing" &&
           !view.status.finished &&
+          !view.store.eliminated?.includes("you") &&
           view.seats[view.store.turn.active] === "you" &&
           (view.store.actionsCompletedThisTurn ?? 0) === 0 &&
-          board(view, "you", "green").cards?.at(-1) === "F074";
+          board(view, "you", "purple").cards?.at(-1) === "F074";
         for (const p of view.piles) {
           if (
             p.zone === "safe" ||

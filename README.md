@@ -40,10 +40,11 @@ A local-first web client for **Innovation Ultimate** built with React, TypeScrip
 
 This repository contains the React/TypeScript frontend, the Bun HTTP/SSE session server, the heuristic bot driver, repo-owned theme artwork, and standalone unit/HTTP tests.
 
-At runtime, the Bun server (`server/index.ts`) loads rules plugins and card assets from an external sibling `innovation` rules engine checkout (configured via `INNOVATION_ROOT`, defaulting to `../innovation`):
+At runtime, the Bun server (`server/index.ts`) resolves the built `innovation` engine packages (`INNOVATION_ROOT`, defaulting to `../innovation`) and loads the plugin pack (`PLUGIN_PACK`, defaulting to sibling `../innovation-plugins` beside `INNOVATION_ROOT`):
 
-- Engine plugins (`packages/base`, `packages/unseen`, `packages/echoes`, `packages/cities`, `packages/artifacts`, `packages/figures`) and `presets/official.json`
-- The local `objects/` bundle (SQLite card catalog, manifest, icon glyphs, and card illustrations), which stays outside this repository
+- Built engine packages (`@innovation/server` and `@innovation/card-sdk`) resolved strictly via `package.json` `exports["."]`
+- Game plugin pack (Base, Unseen, Echoes, Cities, Artifacts, Figures, and the `official` preset) loaded via `loadPluginPack()` and `PluginRegistry.fromPack()`
+- The local `objects/` bundle under `INNOVATION_ROOT` (SQLite card catalog, manifest, icon glyphs, and card illustrations), which stays outside this repository
 
 By default, the server boots the engine on a private ephemeral loopback port and stores seat tokens and match state in `.data/` (`engine.sqlite` and `sessions.sqlite`). Each browser receives only its own seat's engine projection.
 
@@ -52,7 +53,8 @@ By default, the server boots the engine on a private ephemeral loopback port and
 ### Prerequisites
 
 - [Bun](https://bun.sh/) `1.3.14`
-- A local checkout of the companion `innovation` engine repository beside this directory (`../innovation`, or set `INNOVATION_ROOT`) with its workspace dependencies installed and its `objects/` asset bundle in place
+- A built checkout of the companion `innovation` engine repository beside this directory (`../innovation`, or set `INNOVATION_ROOT`) built with `bun run build` and with its `objects/` asset bundle in place
+- A built checkout of the companion `innovation-plugins` pack beside `INNOVATION_ROOT` (`../innovation-plugins`, or set `PLUGIN_PACK`) built with `bun run build`
 
 ### Install and Run
 
@@ -91,20 +93,21 @@ The server accepts requests only for `localhost`, `127.0.0.1`, or the configured
 
 ## Configuration
 
-| Variable          | Default         | Description                                                                                                 |
-| ----------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
-| `INNOVATION_ROOT` | `../innovation` | Path to the companion engine checkout and local `objects/` bundle                                           |
-| `ENGINE_URL`      | Unset           | Optional origin of an already-running, trusted engine HTTP server with matching plugins and official preset |
-| `PORT`            | `4173`          | HTTP port for the web client server                                                                         |
-| `HOST`            | `127.0.0.1`     | Bind address (`0.0.0.0` to accept LAN connections)                                                          |
-| `PUBLIC_URL`      | Unset           | External origin used for invite links and Host-header allowlisting                                          |
-| `DATA_DIR`        | `.data`         | Directory for local SQLite session and embedded engine databases (keep private)                             |
+| Variable          | Default                                            | Description                                                                                                 |
+| ----------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `INNOVATION_ROOT` | `../innovation`                                    | Built engine checkout (`@innovation/server`, `@innovation/card-sdk`) and local `objects/` bundle            |
+| `PLUGIN_PACK`     | `../innovation-plugins` (beside `INNOVATION_ROOT`) | Plugin pack directory, module file, or package specifier loaded via `loadPluginPack()`                      |
+| `ENGINE_URL`      | Unset                                              | Optional origin of an already-running, trusted engine HTTP server with matching plugins and official preset |
+| `PORT`            | `4173`                                             | HTTP port for the web client server                                                                         |
+| `HOST`            | `127.0.0.1`                                        | Bind address (`0.0.0.0` to accept LAN connections)                                                          |
+| `PUBLIC_URL`      | Unset                                              | External origin used for invite links and Host-header allowlisting                                          |
+| `DATA_DIR`        | `.data`                                            | Directory for local SQLite session and embedded engine databases (keep private)                             |
 
 ## Verification & Testing
 
 ### Standalone Checks (No Engine Required)
 
-CI runs these checks using only this repository, exercising HTTP/SSE sessions, multiplayer invite rules, log parsing, celestial sky math, and table logic against an in-process fake engine:
+CI runs these checks using only this repository, exercising package-export loader and catalog resolution, HTTP/SSE sessions, multiplayer invite rules, log parsing, celestial sky math, and table logic against an in-process fake engine:
 
 ```sh
 bun run format:check
@@ -116,7 +119,7 @@ bun run test
 
 ### Live Engine & Browser Suites
 
-With the companion engine and assets available, run the live HTTP integration tests and Playwright end-to-end suite (Google Chrome by default; Playwright starts port `4173` or reuses an already-running server):
+With the built companion engine, plugin pack, and assets available, run the live HTTP integration tests and Playwright end-to-end suite (Google Chrome by default; Playwright starts port `4173` or reuses an already-running server):
 
 ```sh
 bun test integration
