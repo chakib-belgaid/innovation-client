@@ -34,25 +34,38 @@ for (const players of [2, 3, 4]) {
         let step = 0;
         const committed: string[] = [];
         const actions = new Set<string>();
-        while (game && !game.view.status.finished && step++ < 600) {
+        while (game) {
           const { view, streamSeq } = game;
+          const human = await server.server.service.getMatchState(view.matchId, "you");
           expect(view.viewer).toBe("you");
+          expect(view).toEqual(human.view);
+          expect(game.legalActions).toEqual(human.legalActions);
           expect(game.extensions).toEqual(enabled);
+          // Hitchhiking can delegate hand and score access during a pending choice.
+          // The human projection above determines exactly which faces are authorized.
+          const canDelegate =
+            enabled.includes("unseen") &&
+            view.store.turn.phase === "playing" &&
+            !!view.pending &&
+            !view.status.finished;
           for (const p of view.piles) {
             if (
               p.zone === "safe" ||
-              (["forecast", "hand", "score"].includes(p.zone) && p.seat !== "you")
+              (p.seat !== "you" &&
+                (p.zone === "forecast" || (!canDelegate && ["hand", "score"].includes(p.zone))))
             )
               expect(p.cards).toBeUndefined();
             for (const id of p.cards ?? []) expect(catalog.cards[id]).toBeDefined();
           }
+          expect(game).not.toHaveProperty("extraTokens");
+          if (view.status.finished || step >= 600) break;
+          step++;
           if (view.store.turn.phase === "setup") {
             committed.push(actingSeat(view));
             for (const seat of view.seats.filter((s) => s !== "you")) {
               expect(pile(view, "hand", seat).cards).toBeUndefined();
             }
           }
-          expect(game).not.toHaveProperty("extraTokens");
           const play = needsBot(game) ? { index: -1 } : choose(game, catalog);
           if (play.index >= 0) actions.add(game.legalActions[play.index].type);
           game = await api.move("one", { ...play, matchId: view.matchId, seq: streamSeq });
