@@ -1,6 +1,11 @@
 dialog:has(.game-setup) {
   width: min(600px, 94vw);
 }
+@media (min-width: 760px) {
+  dialog:has(.set-choice:nth-child(3)) {
+    width: min(865px, 94vw);
+  }
+}
 .base-line,
 .set-summary {
   display: flex;
@@ -37,6 +42,11 @@ dialog:has(.game-setup) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 15px;
 }
+@media (min-width: 760px) {
+  .set-options:has(.set-choice:nth-child(3)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 .set-choice {
   display: flex;
   align-items: stretch;
@@ -65,6 +75,9 @@ dialog:has(.game-setup) {
   align-items: end;
   height: clamp(112px, 20vh, 170px);
   isolation: isolate;
+}
+.set-options:has(.set-choice:nth-child(3)) .set-art {
+  height: clamp(76px, 10svh, 112px);
 }
 .set-art img,
 .set-art::after {
@@ -112,7 +125,7 @@ dialog:has(.game-setup) {
 }
 .set-summary {
   justify-content: space-between;
-  margin: 20px 0 16px;
+  margin-bottom: 8px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -120,7 +133,13 @@ dialog:has(.game-setup) {
   color: var(--gold);
   white-space: nowrap;
 }
-.game-setup .replace-note {
+.setup-footer {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 14px 24px 18px;
+}
+.setup-footer .replace-note {
+  margin-bottom: 8px;
   font-size: 13px;
   color: #ffdfbd;
 }
@@ -137,6 +156,9 @@ dialog:has(.game-setup) {
   letter-spacing: 0;
 }
 @media (max-width: 500px) {
+  .setup-footer {
+    padding: 10px 16px 14px;
+  }
   .set-options {
     gap: 10px;
   }

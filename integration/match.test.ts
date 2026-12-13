@@ -4,9 +4,11 @@ import { loadRules } from "../server/rules";
 import { matches } from "../server/matches";
 import { choose } from "../server/bot";
 import { readCatalog } from "../server/catalog";
-import { needsBot, pile, type Extension, seatOrder, actingSeat } from "../src/model";
+import { needsBot, pile, extensions, seatOrder, actingSeat } from "../src/model";
 
-const setups: Extension[][] = [[], ["unseen"], ["echoes"], ["unseen", "echoes"]];
+const setups = Array.from({ length: 1 << extensions.length }, (_, mask) =>
+  extensions.filter((_, i) => mask & (1 << i)),
+);
 for (const players of [2, 3, 4]) {
   for (const enabled of setups) {
     test(`${players} players with ${["base", ...enabled].join(" + ")}`, async () => {
@@ -21,8 +23,10 @@ for (const players of [2, 3, 4]) {
         expect(game.view.seats).toEqual(seatOrder.slice(0, players));
         expect(game.extensions).toEqual(enabled);
         expect(game.view.store.target).toBe(8 - players + enabled.length);
-        expect(game.view.store.specialPool).toHaveLength(5 * (1 + enabled.length));
-        for (const id of ["unseen", "echoes"] as const) {
+        expect(game.view.store.specialPool).toHaveLength(
+          5 * (1 + enabled.filter((id) => id !== "artifacts").length),
+        );
+        for (const id of extensions) {
           expect(game.view.piles.some((p) => p.zone === `${id}Deck` && p.count > 0)).toBe(
             enabled.includes(id),
           );
@@ -58,7 +62,7 @@ for (const players of [2, 3, 4]) {
             for (const id of p.cards ?? []) expect(catalog.cards[id]).toBeDefined();
           }
           expect(game).not.toHaveProperty("extraTokens");
-          if (view.status.finished || step >= 600) break;
+          if (view.status.finished || step >= 1500) break;
           step++;
           if (view.store.turn.phase === "setup") {
             committed.push(actingSeat(view));

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { type Card, type Catalog, seatOrder } from "../src/model";
+import { type Card, type Catalog, extensions, seatOrder } from "../src/model";
 import type { Plugin } from "./rules";
 
 export async function readCatalog(root: string, plugins: Plugin[]): Promise<Catalog> {
@@ -20,17 +20,18 @@ export async function readCatalog(root: string, plugins: Plugin[]): Promise<Cata
     );
     const cards: Catalog["cards"] = {};
     const sets = {} as Catalog["sets"];
+    for (const id of extensions) sets[id] = { available: 0, total: 0 };
     const special: Catalog["special"] = {};
     for (const plugin of plugins) {
       const set = plugin.manifest.id;
       const stats = { available: 0, total: plugin.cards.length };
       sets[set] = stats;
-      for (const id of plugin.config.achievements.special) {
+      for (const id of plugin.config.achievements?.special ?? []) {
         const goal = goals.get(id);
         if (!goal) throw Error(`Missing special achievement ${id}`);
         special[id] = { ...goal, set };
       }
-      for (const { id, value, color, featuredIcon, effects: printed } of plugin.cards) {
+      for (const { id, age, value, color, featuredIcon, effects: printed } of plugin.cards) {
         // Match the SDK's isCardImplemented check used when preparing the supply.
         if (!printed.every((e) => Object.hasOwn(plugin.handlers, sdk.effectHandlerName(id, e.ordinal))))
           continue;
@@ -40,6 +41,7 @@ export async function readCatalog(root: string, plugins: Plugin[]): Promise<Cata
           set,
           name,
           value,
+          age,
           color,
           featured: featuredIcon,
           slots,

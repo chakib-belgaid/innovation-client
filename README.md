@@ -1,10 +1,10 @@
 # Innovation Web
 
-Play against one to three computer opponents, invite friends to take their seats, or mix both. **New Game** includes Base and lets you add Unseen, Echoes or both. The picker counts only cards with complete effect handlers in the installed engine. You can browse each set in the Card Library.
+Play against one to three computer opponents, invite friends to take their seats, or mix both. **New Game** includes Base and lets you add any combination of Unseen, Echoes, Cities and Artifacts installed in the engine. The picker counts only playable cards. You can browse each set in the Card Library.
 
 ## Play locally
 
-Use Bun 1.3.14 and place the existing `innovation` engine checkout beside this repository. Install the engine's workspace dependencies there first. The client loads the engine's Base, Unseen and Echoes plugins, `presets/official.json` for combined games, and the supplied `objects/` bundle, including the SQLite catalog, manifest, glyphs and illustrations. The private bundle stays outside this repository.
+Use Bun 1.3.14 and place the existing `innovation` engine checkout beside this repository. Install the engine's workspace dependencies there first. The client loads Base and the available supported plugins, `presets/official.json` for combined games, and the supplied `objects/` bundle, including the SQLite catalog, manifest, glyphs and illustrations. The private bundle stays outside this repository.
 
 ```sh
 bun install --frozen-lockfile
@@ -20,7 +20,7 @@ Open [the table](http://127.0.0.1:4173/) and choose **New Game**. Choose two, th
 - **Sound** starts after a button press. The speaker opens separate volume and mute controls for the original, locally synthesized music and game effects. Both settings persist. Audio pauses when the tab is hidden.
 - **Reduced motion** follows the system setting. Moves still appear in the log when animations are disabled.
 
-Unseen adds a Safe. Open it to see the back of each secret and claim eligible achievements. Echoes adds a Forecast and visible bonuses. The highest visible bonus counts at face value and every other bonus adds one point. Each extension adds five special achievements and raises the winning target by one. The supply shows the total cards left in all active decks for each age.
+Unseen adds a Safe where eligible secrets can be claimed as achievements. Echoes adds a Forecast and visible bonuses. The highest visible bonus counts at face value and every other bonus adds one point. Cities add icon actions on meld, achievements from visible flags and fountains, and **Endorse** options on eligible dogmas. Artifacts add a public Display and Museum. Resolve the free **Showcase** when it appears and open your Museum to meld an artifact from it. Each extension raises the winning target by one. The supply shows all active decks, and the Draw button follows the regular draw piles.
 
 The Bun server starts the engine on a private loopback port by default. It keeps each seat’s credentials in a local SQLite database. Each browser receives only its own seat's projection. Each bot chooses from its own legal actions. The game advances while a table is open.
 
@@ -72,4 +72,4 @@ bun test integration
 bun run test:browser
 ```
 
-Set `PORT=4174` for the browser command when using the independent table. The HTTP tests check visibility and play all twelve combinations of seat count and extensions to a terminal state. The browser tests exercise desktop and phone layouts, the library, reload recovery, icon positions and totals for each splay, compact view, audio output, private draws, reduced motion, extension selection, cancellation, Safe claims, and full base and combined games via the controls. Decks are shuffled by the engine, so a single run does not cover every effect or victory condition.
+Set `PORT=4174` for the browser command when using the independent table. The HTTP tests check visibility and play all 48 combinations of seat count and extensions to a terminal state. The browser tests exercise desktop and phone layouts, reload recovery, splay geometry, extension actions and full matches via the controls. Decks are shuffled by the engine, so a single run does not cover every effect or victory condition.

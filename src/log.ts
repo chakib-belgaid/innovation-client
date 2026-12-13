@@ -40,7 +40,7 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   const notes: string[] = [];
   const hand = pile(b, "hand", seat).count - pile(a, "hand", seat).count;
   if (hand && !/ (drew|melded) /.test(action)) notes.push(`${signed(hand)} in hand`);
-  for (const zone of ["safe", "forecast"]) {
+  for (const zone of ["safe", "forecast", "display", "museum"]) {
     const delta = pile(b, zone, seat).count - pile(a, zone, seat).count;
     if (delta) notes.push(`${signed(delta)} in ${promptName(zone)}`);
   }
@@ -53,7 +53,7 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   }
   const gained = (b.store.specials[seat] ?? []).filter((id) => !a.store.specials[seat]?.includes(id));
   for (const id of gained) notes.push(`claimed ${c.special?.[id]?.name ?? promptName(id)}`);
-  const claims = achievementCount(b, seat) - achievementCount(a, seat) - gained.length;
+  const claims = achievementCount(b, seat, c) - achievementCount(a, seat, c) - gained.length;
   if (claims && !action.includes(" claimed "))
     notes.push(`${signed(claims)} achievement${Math.abs(claims) === 1 ? "" : "s"}`);
   for (const color of colors) {

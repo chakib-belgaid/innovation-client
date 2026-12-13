@@ -18,9 +18,12 @@ for (const width of [1440, 390]) {
       const allowed = catalog.visible[p.attrs.splay ?? "none"];
       const expected =
         p.cards?.flatMap((id, i, ids) =>
-          catalog.cards[id].slots.filter((s) => i === ids.length - 1 || allowed.includes(s.slot)),
+          catalog.cards[id].slots.filter(
+            (s) => s.icon && (i === ids.length - 1 || allowed.includes(s.slot)),
+          ),
         ) ?? [];
-      for (const s of expected) if (s.icon !== "hex") counts[s.icon] = (counts[s.icon] ?? 0) + 1;
+      for (const s of expected)
+        if (s.icon && s.icon !== "hex") counts[s.icon] = (counts[s.icon] ?? 0) + 1;
       const rendered = await stack
         .locator("[data-slot]")
         .evaluateAll((nodes) => nodes.map((el) => el.getAttribute("data-slot")));

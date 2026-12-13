@@ -19,14 +19,16 @@ export function choose(s: Snapshot, c: Catalog, random = Math.random) {
     if (a.type === "achieve") return 100 + a.age;
     if (a.type === "draw") return 4 + random() * 5;
     if (a.type === "answer") return 0;
+    if (a.type === "showcase") return a.dogma ? 2 : 1;
     const card = c.cards[a.card];
     const top = board(v, seat, card.color).cards?.at(-1);
     if (a.type === "dogma") {
-      const ahead = others.some((theirs) => (mine[card.featured] ?? 0) > (theirs[card.featured] ?? 0));
+      const feature = card.featured;
+      const ahead = feature && others.some((theirs) => (mine[feature] ?? 0) > (theirs[feature] ?? 0));
       const useless = !ahead && card.effects.every((e) => e.kind === "demand");
       if (useless) return 0;
       const useful = card.effects.some((e) => /score|achieve|draw and meld/i.test(e.text));
-      return random() * 8 + (ahead ? 1 : 0) + (useful ? 1 : 0);
+      return random() * 8 + (ahead ? 1 : 0) + (useful ? 1 : 0) - (a.endorseJunkCard ? 2 : 0);
     }
     const gain = top ? card.value - c.cards[top].value : 2;
     return 4 + Math.min(3, gain) * 2 + random() * 4;

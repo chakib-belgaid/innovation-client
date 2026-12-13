@@ -3,12 +3,13 @@ import { extensions, type SetId, type Card } from "../src/model";
 
 export type Plugin = {
   manifest: { id: SetId };
-  config: { achievements: { special: string[] } };
+  config: { achievements?: { special?: string[] } };
   cards: {
     id: string;
+    age: number;
     value: number;
     color: Card["color"];
-    featuredIcon: string;
+    featuredIcon: string | null;
     effects: { ordinal: number }[];
   }[];
   handlers: Record<string, unknown>;
@@ -21,10 +22,12 @@ export async function loadRules(root: string) {
     pkg("server"),
     Bun.file(join(root, "presets/official.json")).json(),
     pkg("base"),
-    ...extensions.map(pkg),
+    ...extensions.map(async (name) =>
+      (await Bun.file(join(root, "packages", name, "src/index.ts")).exists()) ? pkg(name) : null,
+    ),
   ]);
   const ids = ["base", ...extensions] as const;
-  const plugins: Plugin[] = ids.map((id, i) => modules[i][`${id}Plugin`]());
+  const plugins: Plugin[] = ids.flatMap((id, i) => (modules[i] ? [modules[i][`${id}Plugin`]()] : []));
   const registry = new server.PluginRegistry({ plugins, presets: { official } });
   return {
     plugins,

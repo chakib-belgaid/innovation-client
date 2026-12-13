@@ -14,6 +14,8 @@ import {
   Sparkles,
   Eye,
   UserPlus,
+  Landmark,
+  Gem,
 } from "lucide-react";
 import { useState } from "react";
 import { Face, Stack, SymbolIcon, useCards } from "./cards";
@@ -31,6 +33,7 @@ import {
   type View,
   type Extension,
   supply,
+  drawSupply,
   bonusPoints,
   yourPoints,
   colors,
@@ -40,6 +43,7 @@ import {
   pile,
   achievements,
   achievementCount,
+  cityAchievements,
   specials,
   promptName,
   needsBot,
@@ -66,7 +70,15 @@ type TableProps = {
   start: () => void;
 };
 type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string };
-type Panel = Inspect | "history" | "achievements" | "score" | "forecast" | "invites" | null;
+type Panel =
+  | Inspect
+  | { kind: "museum"; seat: Seat }
+  | "history"
+  | "achievements"
+  | "score"
+  | "forecast"
+  | "invites"
+  | null;
 const goals: Record<Special, string> = {
   empire: "Show at least three each of castles, crowns, leaves, bulbs, factories and clocks.",
   monument: "Have a demand effect on at least four top cards.",
@@ -93,6 +105,17 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
         Reach {v.store.target} achievements to win. Each age requires a top card of that age or higher
         and the listed score.
       </p>
+      {game.extensions?.includes("cities") && (
+        <p>
+          Flags and fountains count for {cityAchievements(v, v.viewer, catalog)} of your achievements.
+        </p>
+      )}
+      {game.extensions?.includes("artifacts") && (
+        <p>
+          Museum checks have secured {v.store.claimedMuseums?.[v.viewer]?.length ?? 0} achievements for
+          you.
+        </p>
+      )}
       <div className="claims">
         {eras.slice(0, 10).map((age) => {
           const index = game.legalActions.findIndex(
@@ -291,6 +314,8 @@ function Player({
   const points = mine ? yourPoints(v, c) : 0;
   const safe = pile(v, "safe", seat);
   const forecast = pile(v, "forecast", seat);
+  const display = pile(v, "display", seat).cards?.[0];
+  const museum = pile(v, "museum", seat);
   return (
     <section
       data-player={seat}
@@ -339,11 +364,11 @@ function Player({
             onClick={() => show("achievements")}
           >
             <Trophy />
-            {achievementCount(v, seat)}/{v.store.target}
+            {achievementCount(v, seat, c)}/{v.store.target}
           </button>
         </div>
       </div>
-      {!!enabled?.length && (
+      {enabled?.some((set) => set !== "cities") && (
         <div className="extensions-row">
           {enabled.includes("unseen") &&
             (mine ? (
@@ -369,6 +394,20 @@ function Player({
                 Forecast · {forecast.count}
               </span>
             ))}
+          {enabled.includes("artifacts") && (
+            <>
+              {display && (
+                <button type="button" onClick={() => show({ kind: "inspect", id: display })}>
+                  <Gem />
+                  Display · {c.cards[display].name}
+                </button>
+              )}
+              <button type="button" onClick={() => show({ kind: "museum", seat })}>
+                <Landmark />
+                Museum · {museum.count}
+              </button>
+            </>
+          )}
         </div>
       )}
       <div className="stacks">
@@ -416,17 +455,37 @@ function Details({
   const c = useCards();
   const { id, stack, splay } = panel;
   const [current, focus] = useState(id);
-  const index = game.legalActions.findIndex((a) => "card" in a && a.card === current);
-  const action = game.legalActions[index];
+  const { view: v, legalActions: actions } = game;
+  const index = actions.findIndex(
+    (a) => "card" in a && a.card === current && !(a.type === "dogma" && a.endorseJunkCard),
+  );
+  const action = actions[index];
+  const isMuseum = pile(v, "museum", v.viewer).cards?.includes(current);
+  const isDisplay = pile(v, "display", v.viewer).cards?.includes(current);
   const face = c.cards[current];
   const feature = face.featured;
   const dogma = action?.type === "dogma";
-  const ours = icons(game.view, game.view.viewer, c)[feature] ?? 0;
-  const rivals = opponents(game.view);
+  const ours = feature ? (icons(v, v.viewer, c)[feature] ?? 0) : 0;
+  const rivals = opponents(v);
+  const endorsements = actions.flatMap((a, i) =>
+    a.type === "dogma" && a.card === current && a.endorseCityColor && a.endorseJunkCard
+      ? [
+          {
+            city: board(v, v.viewer, a.endorseCityColor).cards?.at(-1),
+            junk: a.endorseJunkCard,
+            index: i,
+          },
+        ]
+      : [],
+  );
+  const showcases = isDisplay
+    ? actions.flatMap((a, i) => (a.type === "showcase" ? [{ dogma: a.dogma, index: i }] : []))
+    : [];
   return (
     <Modal title={stack ? `${promptName(face.color)} stack` : "Card details"} close={close}>
       <Face id={current} full exposed={id !== current ? c.visible[splay ?? "none"] : undefined} />
-      {dogma &&
+      {(dogma || showcases.some((a) => a.dogma)) &&
+        feature &&
         rivals.map((other) => {
           const theirs = icons(game.view, other, c)[feature] ?? 0;
           return (
@@ -441,8 +500,39 @@ function Details({
         })}
       {action && (
         <button className="gold" type="button" disabled={busy} onClick={() => send(index)}>
-          {dogma ? "Activate dogma" : "Meld card"}
+          {dogma ? "Activate dogma" : isMuseum ? "Meld from Museum" : "Meld card"}
         </button>
+      )}
+      {showcases.length > 0 && (
+        <>
+          <h3>Showcase</h3>
+          <p>Finish this free action before your normal actions.</p>
+          <div className="choices">
+            {[...showcases]
+              .sort((a, b) => Number(b.dogma) - Number(a.dogma))
+              .map(({ dogma, index }) => (
+                <button type="button" key={index} disabled={busy} onClick={() => send(index)}>
+                  {dogma ? "Showcase with dogma" : "Showcase without dogma"}
+                </button>
+              ))}
+          </div>
+        </>
+      )}
+      {endorsements.length > 0 && (
+        <>
+          <h3>Endorse dogma</h3>
+          <div className="choices">
+            {endorsements.map(({ city, junk, index }) => (
+              <button type="button" key={index} disabled={busy} onClick={() => send(index)}>
+                <img alt="" src={`/art/${junk}.webp`} />
+                <span>
+                  Endorse with {city ? c.cards[city].name : "City"}
+                  <small>Junk {c.cards[junk].name}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {stack && stack.length > 1 && (
         <>
@@ -475,7 +565,7 @@ function Details({
 
 function Decks({ v, draw }: { v: View; draw?: Action }) {
   const next = draw?.type === "draw" ? draw.age : Infinity;
-  const first = eras.find((a) => a >= next && supply(v, a));
+  const first = eras.find((a) => a >= next && drawSupply(v, a));
   return (
     <section className="decks" aria-label="Supply">
       <span>Ages</span>
@@ -526,7 +616,10 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
   const [review, reviewGame] = useState(false);
   const hand = pile(v, "hand", v.viewer).cards ?? [];
   const draw = actions.find((a) => a.type === "draw");
-  const age = eras.find((age) => draw && age >= draw.age && supply(v, age));
+  const age = eras.find((age) => draw && age >= draw.age && drawSupply(v, age));
+  const showcase = actions.some((a) => a.type === "showcase")
+    ? pile(v, "display", v.viewer).cards?.[0]
+    : undefined;
   const canClaim = actions.some((a) => a.type === "achieve");
   const q = actions[0]?.type === "answer" ? actions[0].choice : null;
   const submit: Send = (index, selected) => {
@@ -665,7 +758,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                       {name(seat)}
                       <span data-stat="trophy">
                         <Trophy aria-hidden="true" />
-                        {v.store.eliminated?.includes(seat) ? "Out" : achievementCount(v, seat)}
+                        {v.store.eliminated?.includes(seat) ? "Out" : achievementCount(v, seat, c)}
                       </span>
                     </button>
                   ))}
@@ -736,6 +829,16 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                       <Eye />
                       Your choice
                     </button>
+                  ) : showcase ? (
+                    <button
+                      type="button"
+                      className="gold"
+                      disabled={busy}
+                      onClick={() => show({ kind: "inspect", id: showcase })}
+                    >
+                      <Gem />
+                      Showcase
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -799,10 +902,10 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
       {panel === "score" && (
         <Modal title="Your score pile" close={close}>
           <p>
-            {achievementCount(v, v.viewer)} achievements · {achievements(v, v.viewer).length} standard
+            {achievementCount(v, v.viewer, c)} achievements · {achievements(v, v.viewer).length} standard
             ages
           </p>
-          {game.extensions?.includes("echoes") && (
+          {game.extensions?.some((id) => id === "echoes" || id === "cities") && (
             <p>
               {yourPoints(v, c)} total points including {bonusPoints(v, v.viewer, c)} from visible
               bonuses.
@@ -821,7 +924,26 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           )}
         </Modal>
       )}
-      {panel && typeof panel === "object" && (
+      {typeof panel === "object" && panel?.kind === "museum" && (
+        <Modal
+          title={panel.seat === v.viewer ? "Your Museum" : `${name(panel.seat)}’s Museum`}
+          close={close}
+        >
+          <p>{v.store.museumSupply ?? 0} museum markers left.</p>
+          {pile(v, "museum", panel.seat).count ? (
+            <div className="gallery">
+              {pile(v, "museum", panel.seat).cards?.map((id) => (
+                <button key={id} type="button" onClick={() => show({ kind: "inspect", id })}>
+                  <Face id={id} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>This Museum is empty.</p>
+          )}
+        </Modal>
+      )}
+      {typeof panel === "object" && panel?.kind === "inspect" && (
         <Details game={game} panel={panel} close={close} busy={busy} send={submit} />
       )}
       {q && hidden !== game.streamSeq && (
@@ -840,7 +962,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
             <Sparkles />
             <h3>{promptName(v.status.reason ?? "Game over")}</h3>
             <p>
-              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s)}`).join(" · ")}
+              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s, c)}`).join(" · ")}
             </p>
             <button type="button" className="gold" disabled={busy} onClick={start}>
               New Game

@@ -1,4 +1,4 @@
-export const extensions = ["unseen", "echoes"] as const;
+export const extensions = ["unseen", "echoes", "cities", "artifacts"] as const;
 export type Extension = (typeof extensions)[number];
 export type SetId = "base" | Extension;
 export const seatOrder = ["you", "bot", "bot2", "bot3"] as const;
@@ -16,8 +16,15 @@ export type Card = {
   name: string;
   color: Color;
   value: number;
-  featured: string;
-  slots: { slot: string; icon: string; motif?: string; bonus_points?: number | null }[];
+  age?: number;
+  featured: string | null;
+  slots: {
+    slot: string;
+    icon: string | null;
+    motif?: string;
+    search_icon?: string | null;
+    bonus_points?: number | null;
+  }[];
   effects: { kind: string; text: string }[];
 };
 export type Glyph = { silhouette: string; detail?: string };
@@ -49,7 +56,8 @@ export type Prompt = {
 export type Action =
   | { type: "draw"; age: number }
   | { type: "initial_meld" | "meld"; card: string }
-  | { type: "dogma"; color: Color; card: string }
+  | { type: "dogma"; color: Color; card: string; endorseCityColor?: Color; endorseJunkCard?: string }
+  | { type: "showcase"; dogma: boolean }
   | { type: "achieve"; age: number; fromSafeIndex?: number; required: number }
   | { type: "answer"; choice: Prompt };
 export type View = {
@@ -66,6 +74,8 @@ export type View = {
     eliminated?: Seat[];
     specialPool: string[];
     meldCommitted: PerPlayer<boolean>;
+    claimedMuseums?: Partial<Record<Seat, string[]>>;
+    museumSupply?: number;
   };
 };
 export type Snapshot = {
@@ -106,8 +116,13 @@ export function board(v: View, seat: Seat, color: Color) {
 export function achievements(v: View, seat: Seat) {
   return v.piles.filter((p) => p.zone === "achievements" && p.seat === seat && p.count > 0);
 }
-export function achievementCount(v: View, seat: Seat) {
-  return achievements(v, seat).reduce((n, p) => n + p.count, 0) + (v.store.specials[seat]?.length ?? 0);
+export function achievementCount(v: View, seat: Seat, catalog?: Catalog) {
+  return (
+    achievements(v, seat).reduce((n, p) => n + p.count, 0) +
+    (v.store.specials[seat]?.length ?? 0) +
+    (v.store.claimedMuseums?.[seat]?.length ?? 0) +
+    (catalog ? cityAchievements(v, seat, catalog) : 0)
+  );
 }
 /** Cards are bottom to top. Drawing and counting use exactly the same slot mask. */
 export function exposedSlots(catalog: Catalog, id: string, splay: string, top: boolean) {
@@ -132,6 +147,29 @@ export function icons(v: View, seat: Seat, catalog: Catalog) {
   }
   return result;
 }
+export function cityAchievements(v: View, seat: Seat, catalog: Catalog) {
+  if (!catalog.sets?.cities?.available) return 0;
+  const visibleCount = (p: Pile) =>
+    !p.attrs.splay || p.attrs.splay === "none" ? Math.min(1, p.count) : p.count;
+  const activeOpponents = v.seats.filter(
+    (other) => other !== seat && !v.store.eliminated?.includes(other),
+  );
+  return colors.reduce((total, color) => {
+    const stack = board(v, seat, color);
+    const cards = stack.cards ?? [];
+    if (!cards.some((id) => catalog.cards[id].set === "cities")) return total;
+    const canCountFlags = activeOpponents.every(
+      (other) => visibleCount(board(v, other, color)) <= visibleCount(stack),
+    );
+    const slots = cards.flatMap((id, i) =>
+      exposedSlots(catalog, id, stack.attrs.splay ?? "none", i === cards.length - 1),
+    );
+    return (
+      total +
+      slots.filter(({ icon }) => icon === "fountain" || (icon === "flag" && canCountFlags)).length
+    );
+  }, 0);
+}
 // The Echoes score modifier counts the highest visible bonus and one per other bonus.
 export function bonusPoints(v: View, seat: Seat, catalog: Catalog) {
   const values = visibleSlots(v, seat, catalog).flatMap((s) =>
@@ -141,18 +179,25 @@ export function bonusPoints(v: View, seat: Seat, catalog: Catalog) {
 }
 export function yourPoints(v: View, c: Catalog) {
   return (pile(v, "score", v.viewer).cards ?? []).reduce(
-    (sum, id) => sum + c.cards[id].value,
+    (sum, id) => sum + (c.cards[id].age ?? c.cards[id].value),
     bonusPoints(v, v.viewer, c),
   );
 }
-export function supply(v: View, age: number) {
+export function drawSupply(v: View, age: number) {
   return ["deck", "unseenDeck", "echoesDeck"].reduce(
     (sum, zone) => sum + pile(v, zone, undefined, String(age)).count,
     0,
   );
 }
+export function supply(v: View, age: number) {
+  return (
+    drawSupply(v, age) +
+    pile(v, "citiesDeck", undefined, String(age)).count +
+    pile(v, "artifactsDeck", undefined, String(age)).count
+  );
+}
 export function drawnAge(before: View, after: View) {
-  return eras.find((age) => supply(before, age) > supply(after, age));
+  return eras.find((age) => drawSupply(before, age) > drawSupply(after, age));
 }
 // Pending choices can belong to a different player from the active turn.
 export function actingSeat(v: View): Seat {
@@ -201,7 +246,8 @@ export function dogmaPreview(
         ? "No share"
         : "Only you";
   }
-  return effects.some((e) => e.kind === "non_demand" || e.kind === "echo")
-    ? `${other} shares`
-    : "No dogma effects";
+  const shares = effects.some((e) => e.kind === "non_demand" || e.kind === "echo");
+  if (effects.some((e) => e.kind === "compel"))
+    return shares ? `${other} shares · Compel applies` : "Compel applies";
+  return shares ? `${other} shares` : "No dogma effects";
 }

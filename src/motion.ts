@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { Entry } from "./log";
-import { type Game, achievementCount, drawnAge, pile } from "./model";
+import { type Catalog, type Game, achievementCount, drawnAge, pile } from "./model";
 import { cue } from "./sound";
 import "./motion.css";
 
@@ -134,11 +134,13 @@ function celebrate(node: Element) {
   }
 }
 
-function showMove(previous: Frame, next: Game, entry: Entry) {
+function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
   const start = previous.game.view,
     end = next.view;
   const actor = entry.seat;
-  const claimed = end.seats.filter((s) => achievementCount(end, s) > achievementCount(start, s));
+  const claimed = end.seats.filter(
+    (s) => achievementCount(end, s, catalog) > achievementCount(start, s, catalog),
+  );
   const draw = drawnAge(start, end);
   const newTurn = start.store.turn.turnNumber !== end.store.turn.turnNumber;
   const dogma = entry.text.includes(" activated ");
@@ -220,7 +222,7 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
   if (newTurn) glint(document.querySelector(".turn small"));
 }
 
-export function useMoveEffects(game: Game | null, entries: Entry[]) {
+export function useMoveEffects(game: Game | null, entries: Entry[], catalog: Catalog | null) {
   const frame = useRef<Frame | null>(null);
   useLayoutEffect(() => {
     const prior = frame.current;
@@ -228,13 +230,14 @@ export function useMoveEffects(game: Game | null, entries: Entry[]) {
     if (
       prior &&
       game &&
+      catalog &&
       game.view.matchId === prior.game.view.matchId &&
       entries[0] &&
       document.querySelector(".table")
     ) {
-      showMove(prior, game, entries[0]);
+      showMove(prior, game, entries[0], catalog);
     }
-  }, [game, entries]);
+  }, [game, entries, catalog]);
   return useCallback((before: Game) => {
     frame.current = remember(before);
   }, []);

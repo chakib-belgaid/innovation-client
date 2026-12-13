@@ -53,15 +53,21 @@ export function SymbolIcon({
 function PrintedSlots({ slots, exposed }: { slots: Card["slots"]; exposed?: string[] }) {
   return (
     <span className="symbols">
-      {slots.map(({ slot, icon, motif, bonus_points }) => (
-        <span
-          data-slot={slot}
-          key={slot}
-          className={exposed && !exposed.includes(slot) ? "covered" : ""}
-        >
-          <SymbolIcon name={icon} motif={motif} value={bonus_points} />
-        </span>
-      ))}
+      {slots
+        .filter(({ icon }) => icon !== null)
+        .map(({ slot, icon, motif, bonus_points, search_icon }) => (
+          <span
+            data-slot={slot}
+            data-search={search_icon || undefined}
+            key={slot}
+            className={exposed && !exposed.includes(slot) ? "covered" : ""}
+          >
+            {icon && <SymbolIcon name={icon} motif={motif} value={bonus_points} />}
+            {search_icon && (
+              <Search className="search-mark" role="img" aria-label={`Search for ${search_icon}`} />
+            )}
+          </span>
+        ))}
     </span>
   );
 }
@@ -121,18 +127,27 @@ export function Face({
 }) {
   const card = useCards().cards[id];
   return (
-    <span className={`face ${card.color} ${full ? "full" : ""}`}>
+    <span className={`face ${card.color} ${full ? "full" : ""}`} data-set={card.set}>
       <span className="art">
         <img src={`/art/${id}.webp`} loading={lazy ? "lazy" : "eager"} alt="" />
         <b className="age">{card.value}</b>
         <span className="card-title">{card.name}</span>
       </span>
       {!compact && <PrintedSlots slots={card.slots} exposed={exposed} />}
-      {full && (
+      {full && (card.effects.length > 0 || (card.age !== undefined && card.age !== card.value)) && (
         <span className="effects">
+          {card.age !== undefined && card.age !== card.value && (
+            <span>
+              Age {card.age} face down · Value {card.value} face up
+            </span>
+          )}
           {card.effects.map((effect) => (
             <span key={effect.text}>
-              <SymbolIcon name={effect.kind === "echo" ? "echo" : card.featured} />
+              {effect.kind === "echo" ? (
+                <SymbolIcon name="echo" />
+              ) : (
+                card.featured && <SymbolIcon name={card.featured} />
+              )}
               <span>
                 {effect.kind === "echo" && <b>Echo · </b>}
                 {effect.kind === "demand" ? (
@@ -161,7 +176,7 @@ export function Library({ close }: { close: () => void }) {
   const cards = Object.values(catalog.cards).filter(
     (card) =>
       (!set || (card.set ?? "base") === set) &&
-      (!age || String(card.value) === age) &&
+      (!age || String(card.age ?? card.value) === age) &&
       (!suit || card.color === suit) &&
       [card.name, ...card.effects.map((e) => e.text), ...card.slots.map((s) => s.icon)]
         .join(" ")
@@ -185,11 +200,13 @@ export function Library({ close }: { close: () => void }) {
           <select aria-label="Card set" value={set} onChange={(e) => setPack(e.target.value)}>
             <option value="">All sets</option>
             <option value="base">Base</option>
-            {extensions.map((id) => (
-              <option key={id} value={id}>
-                {promptName(id)}
-              </option>
-            ))}
+            {extensions
+              .filter((id) => catalog.sets[id]?.available)
+              .map((id) => (
+                <option key={id} value={id}>
+                  {promptName(id)}
+                </option>
+              ))}
           </select>
         )}
         <select aria-label="Age" value={age} onChange={(e) => setAge(e.target.value)}>
