@@ -22,6 +22,7 @@ interface MatchRow {
   history: string;
   extensions: string;
   closed: number;
+  moves: number;
 }
 interface SeatRow {
   matchId: string;
@@ -119,8 +120,10 @@ export function matches(
     !!db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
   const fresh = !table("matches");
   db.run(
-    "CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0)",
   );
+  if (!db.query("SELECT name FROM pragma_table_info('matches') WHERE name='moves'").get())
+    db.run("ALTER TABLE matches ADD COLUMN moves INTEGER NOT NULL DEFAULT 0");
   db.run(
     "CREATE TABLE IF NOT EXISTS seats (matchId TEXT NOT NULL, seat TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT, invite TEXT UNIQUE, name TEXT, PRIMARY KEY (matchId, seat))",
   );
@@ -221,7 +224,13 @@ export function matches(
     const history = (JSON.parse(match.history) as string[]).map((line) =>
       line.replace(/^@(\w+)/, (ref, seat: Seat) => players[seat]?.name ?? ref),
     );
-    const game: Game = { ...snapshot, history, extensions: JSON.parse(match.extensions), players };
+    const game: Game = {
+      ...snapshot,
+      history,
+      extensions: JSON.parse(match.extensions),
+      players,
+      moves: match.moves,
+    };
     const open = rows.filter((row) => row.kind === "human" && !row.owner && row.invite);
     if (viewer === "you" && open.length)
       game.invites = Object.fromEntries(
@@ -403,10 +412,13 @@ export function matches(
         commandId: crypto.randomUUID(),
       });
       const line = describe(action, seat, catalog);
-      if (line) {
-        const history = [line, ...JSON.parse(match.history)].slice(0, 100);
-        db.run("UPDATE matches SET history=? WHERE matchId=?", [JSON.stringify(history), match.matchId]);
-      }
+      const history = line
+        ? [line, ...JSON.parse(match.history)].slice(0, 100)
+        : JSON.parse(match.history);
+      db.run("UPDATE matches SET history=?, moves=moves+1 WHERE matchId=?", [
+        JSON.stringify(history),
+        match.matchId,
+      ]);
       notify(match.matchId);
       const updated = findMatch.get(match.matchId) as MatchRow;
       // Bot responses include its private cards. Re-project the match for this player every time.

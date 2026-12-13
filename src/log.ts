@@ -134,6 +134,17 @@ export function restoreLog(game: Game, c: Catalog): Entry[] {
   }
   return game.history.map((line, i) => fallback(line, -i - 1, c, game));
 }
+/**
+ * Applies a refreshed view. A single move gets a detailed entry and its animation.
+ * When other players made several moves in between, the log falls back to the server's summaries.
+ */
+export function catchUp(before: Game, next: Game, c: Catalog, entries: Entry[]) {
+  if (before.view.matchId !== next.view.matchId) return { entries: restoreLog(next, c), animate: false };
+  if (next.streamSeq <= before.streamSeq) return { entries, animate: false };
+  if ((next.moves ?? 0) - (before.moves ?? 0) > 1)
+    return { entries: next.history.map((line, i) => fallback(line, -i - 1, c, next)), animate: false };
+  return { entries: appendLog(before, next, c, entries), animate: true };
+}
 export function appendLog(before: Game, next: Game, c: Catalog, entries: Entry[]) {
   const entry = describeMove(before, next, c);
   // Both opening cards become public together.

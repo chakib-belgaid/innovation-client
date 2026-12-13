@@ -64,3 +64,32 @@ test("the chooser, special achievement owner and winner can all be different sea
     details: ["Iris · claimed Wonder", "Sage won · Card effect"],
   });
 });
+
+test("a refresh that skipped moves rebuilds the log from the server instead of guessing one move", async () => {
+  const { catchUp } = await import("../src/log");
+  const before = { ...position(), moves: 4 };
+  const after = structuredClone(before);
+  after.view.store.turn.active = 0;
+  after.streamSeq += 2;
+  after.moves = 6;
+  after.history.unshift("Atlas drew a card.", "Atlas melded Writing.");
+  const old = [{ id: 1, seat: "you" as const, text: "You melded Writing.", details: [] }];
+  const skipped = catchUp(before, after, catalog, old);
+  expect(skipped.animate).toBe(false);
+  expect(skipped.entries.map((e) => [e.seat, e.text])).toEqual(
+    after.history.map((t) => [t.startsWith("Atlas") ? "bot" : "you", t]),
+  );
+
+  const next = structuredClone(before);
+  next.streamSeq += 3;
+  next.moves = 5;
+  next.history.unshift("You drew a card.");
+  const one = catchUp(before, next, catalog, old);
+  expect(one.animate).toBe(true);
+  expect(one.entries).toHaveLength(2);
+
+  expect(catchUp(before, structuredClone(before), catalog, old)).toEqual({
+    entries: old,
+    animate: false,
+  });
+});

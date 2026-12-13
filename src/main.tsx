@@ -5,7 +5,7 @@ import { type Game, type Catalog, type Extension, type Seat, botTurn, shared as 
 import { JoinGame, inviteFromLink } from "./invite";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
-import { type Entry, appendLog, restoreLog } from "./log";
+import { type Entry, appendLog, catchUp, restoreLog } from "./log";
 import { useMoveEffects } from "./motion";
 import { NewGame } from "./setup";
 import { Table } from "./table";
@@ -92,13 +92,13 @@ function App() {
       return next;
     }
     if (JSON.stringify(next) === JSON.stringify(before)) return next;
-    if (before && before.view.matchId === next.view.matchId) {
-      if (next.streamSeq < before.streamSeq) return next;
-      if (next.streamSeq > before.streamSeq) {
-        prepareEffects(before);
-        setEntries(appendLog(before, next, catalog, log));
-      }
-    } else setEntries(restoreLog(next, catalog));
+    // A reply to our own move may already be newer than this refresh.
+    if (before?.view.matchId === next.view.matchId && next.streamSeq < before.streamSeq) return next;
+    const update = before
+      ? catchUp(before, next, catalog, log)
+      : { entries: restoreLog(next, catalog), animate: false };
+    if (before && update.animate) prepareEffects(before);
+    setEntries(update.entries);
     setGame(next);
     return next;
   }, [catalog, prepareEffects]);
@@ -112,12 +112,21 @@ function App() {
     source.onmessage = () => mark((n) => n + 1);
     return () => source.close();
   }, [matchId, live]);
+  // A refresh that fails stays pending: back off from 1 s to 15 s and try again until it succeeds.
+  const retry = useRef({ failures: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined });
   useEffect(() => {
     if (!stale || busy) return;
     mark(0);
-    sync().catch(() => {
-      /* The next change or a reload tries again. */
-    });
+    clearTimeout(retry.current.timer);
+    sync().then(
+      () => {
+        retry.current.failures = 0;
+      },
+      () => {
+        const delay = Math.min(15000, 1000 * 2 ** retry.current.failures++);
+        retry.current.timer = setTimeout(() => mark((n) => n + 1), delay);
+      },
+    );
   }, [stale, busy, sync]);
   async function join(name: string) {
     if (!invite || busy) return;

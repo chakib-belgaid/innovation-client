@@ -163,3 +163,16 @@ async function engineMatch() {
   const bot = (await post(`/${matchId}/join`, { joinCode: joinCodes.bot })).token;
   return { matchId, you, bot };
 }
+
+test("each view counts the moves made at the table, so a browser can tell it missed some", async () => {
+  let host = await api.start("host", [], 3, 2, "Chakib");
+  await api.join("mia", token(host, "bot"), "Mia");
+  await api.join("sam", token(host, "bot2"), "Sam");
+  expect(host.moves).toBe(0);
+  host = await api.move("host", play(host));
+  await api.move("mia", play((await api.state("mia")) as Game));
+  const sam = await api.move("sam", play((await api.state("sam")) as Game));
+  expect(host.moves).toBe(1);
+  expect(sam.moves).toBe(3);
+  expect(((await api.state("host")) as Game).moves).toBe(3);
+});

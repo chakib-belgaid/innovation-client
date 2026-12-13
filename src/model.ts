@@ -84,6 +84,8 @@ export type Game = Snapshot & {
   players?: Partial<Record<Seat, Player>>;
   /** Unclaimed invite links, sent only to the host. */
   invites?: Partial<Record<Seat, string>>;
+  /** Moves made at this table, so a browser can tell when it missed some. */
+  moves?: number;
 };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 
