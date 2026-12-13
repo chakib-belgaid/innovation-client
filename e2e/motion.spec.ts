@@ -245,6 +245,8 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
   await page.goto("/?sky=12:15");
   await expect(page.locator(".wonder-scene")).toHaveAttribute("data-sky-phase", "day");
   await expect(page.locator(".wonder-sun")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".wonder-koi")).toHaveCount(3);
+  await expect(page.locator(".wonder-ring")).toHaveCount(3);
   await page.waitForTimeout(350);
   await page.screenshot({ path: ".data/wonder-day-desktop.png", fullPage: true });
 
@@ -296,6 +298,7 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
     ".wonder-mountains-art",
     ".wonder-pagoda-art",
     ".wonder-water-glaze",
+    ".wonder-water-sheen",
     ".wonder-lantern-glow",
     ".wonder-blossom-art",
   ]) {

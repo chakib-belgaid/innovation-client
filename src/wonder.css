@@ -145,6 +145,46 @@
   filter: var(--village-filter, brightness(0.88));
   transition: filter 1.2s ease;
 }
+.wonder-pond-life {
+  position: absolute;
+  inset: 66% 10% 3% 34%;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse 94% 86% at 50% 52%, #000 62%, transparent 100%);
+}
+.wonder-koi {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.84;
+  filter: blur(0.25px) drop-shadow(0 5px 6px rgb(6 10 22 / 0.55));
+}
+.koi-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.koi-tail {
+  transform-box: fill-box;
+  transform-origin: 90% 50%;
+}
+.koi-a {
+  left: 12%;
+  top: 24%;
+  width: clamp(40px, 4vw, 58px);
+}
+.koi-b {
+  left: 56%;
+  top: 46%;
+  width: clamp(34px, 3.3vw, 48px);
+  opacity: 0.8;
+}
+.koi-c {
+  left: 28%;
+  top: 64%;
+  width: clamp(30px, 2.9vw, 42px);
+  opacity: 0.76;
+}
 .wonder-water-glaze {
   position: absolute;
   left: -4%;
@@ -155,14 +195,46 @@
     linear-gradient(180deg, var(--water-tint, rgb(38 39 86 / 0.36)) 0%, transparent 92%),
     repeating-linear-gradient(
       180deg,
-      transparent 0 14px,
-      var(--water-glint, rgb(248 186 122 / 0.22)) 15px 17px,
-      transparent 18px 34px
+      transparent 0 10px,
+      var(--water-glint, rgb(248 186 122 / 0.34)) 11px 13px,
+      transparent 14px 26px
     );
   mix-blend-mode: soft-light;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  opacity: 0.84;
+  transition: opacity 1.2s ease;
+}
+.wonder-water-sheen {
+  position: absolute;
+  left: -6%;
+  right: -6%;
+  top: 65%;
+  bottom: 2%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 38% 12% at 62% 28%, rgb(255 224 156 / 0.3), transparent 72%),
+    radial-gradient(ellipse 46% 10% at 46% 56%, rgb(255 232 178 / 0.22), transparent 74%),
+    radial-gradient(ellipse 34% 9% at 68% 76%, rgb(255 212 138 / 0.24), transparent 74%);
+  mix-blend-mode: screen;
   opacity: 0.72;
   transition: opacity 1.2s ease;
+}
+.wonder-ripples {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.wonder-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px solid rgb(255 240 206 / 0.58);
+  box-shadow:
+    inset 0 0 0 6px transparent,
+    inset 0 0 0 7px rgb(255 234 196 / 0.28),
+    0 0 8px rgb(255 218 156 / 0.34);
+  transform: translate(-50%, -50%) scale(0.25, 0.08);
+  opacity: 0;
 }
 .wonder-lantern-glow {
   position: absolute;
@@ -239,6 +311,7 @@
   .wonder-mountains-art,
   .wonder-pagoda-art,
   .wonder-water-glaze,
+  .wonder-water-sheen,
   .wonder-lantern-glow,
   .wonder-blossom-art {
     transition: none;
