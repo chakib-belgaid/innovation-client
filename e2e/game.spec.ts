@@ -77,6 +77,7 @@ for (const device of ["desktop", "phone"]) {
       return normalTurn(page);
     };
     await get("New Game").click();
+    await get("Start game").click();
     await expect(page.getByText("Choose your first card")).toBeVisible();
     await capture(page, `${device}-opening`);
     const first = get(/^Meld /).first();
@@ -118,6 +119,7 @@ test("complete a live match with browser controls", async ({ page }) => {
   const catalog: Catalog = await (await page.request.get("/api/catalog")).json();
   const create = page.waitForResponse("**/api/new");
   await button(page, "New Game").click();
+  await button(page, "Start game").click();
   let game: Game = await (await create).json();
   let capturedChoice = false;
   const played = new Set<string>();

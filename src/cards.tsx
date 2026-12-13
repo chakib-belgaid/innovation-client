@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import { type CSSProperties, createContext, use, useState } from "react";
-import { type Card, type Catalog, exposedSlots, colors, eras } from "./model";
+import { type Card, type Catalog, exposedSlots, colors, eras, extensions, promptName } from "./model";
 import { Modal } from "./ui";
 
 export const Cards = createContext<Catalog | null>(null);
@@ -134,11 +134,13 @@ export function Face({
 export function Library({ close }: { close: () => void }) {
   const catalog = useCards();
   const [query, filter] = useState("");
+  const [set, setPack] = useState("base");
   const [suit, setSuit] = useState("");
   const [age, setAge] = useState("");
   const [focus, setFocus] = useState("");
   const cards = Object.values(catalog.cards).filter(
     (card) =>
+      (!set || (card.set ?? "base") === set) &&
       (!age || String(card.value) === age) &&
       (!suit || card.color === suit) &&
       [card.name, ...card.effects.map((e) => e.text), ...card.slots.map((s) => s.icon)]
@@ -159,6 +161,17 @@ export function Library({ close }: { close: () => void }) {
             onChange={(e) => filter(e.target.value)}
           />
         </label>
+        {catalog.sets && (
+          <select aria-label="Card set" value={set} onChange={(e) => setPack(e.target.value)}>
+            <option value="">All sets</option>
+            <option value="base">Base</option>
+            {extensions.map((id) => (
+              <option key={id} value={id}>
+                {promptName(id)}
+              </option>
+            ))}
+          </select>
+        )}
         <select aria-label="Age" value={age} onChange={(e) => setAge(e.target.value)}>
           <option value="">All ages</option>
           {eras.map((a) => (

@@ -214,7 +214,6 @@ type MenuProps = {
 };
 export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
   const [scene, setScene] = useState(0);
-  const [confirm, setConfirm] = useState(false);
   const saved = game && !game.view.status.finished;
   const name = specials[scene];
   const next = (n: number) => setScene((scene + n + specials.length) % specials.length);
@@ -258,11 +257,19 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
           >
             <span>
               {saved ? <ArrowRight /> : <Play fill="currentColor" />}
-              {saved ? "Continue" : "New Game"}
+              {saved && game.extensions?.length ? (
+                <b className="resume-label">
+                  Continue<small>{game.extensions.map(promptName).join(" + ")}</small>
+                </b>
+              ) : saved ? (
+                "Continue"
+              ) : (
+                "New Game"
+              )}
             </span>
           </button>
           {saved && (
-            <button type="button" className="plaque" onClick={() => setConfirm(true)}>
+            <button type="button" className="plaque" onClick={start} disabled={busy}>
               <span>
                 <RotateCcw />
                 New Game
@@ -299,14 +306,6 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
           <ChevronRight />
         </button>
       </div>
-      {confirm && (
-        <Modal title="Start a new game?" close={() => setConfirm(false)}>
-          <p>This replaces your saved game against Atlas.</p>
-          <button type="button" disabled={busy} className="gold" onClick={start}>
-            Replace game
-          </button>
-        </Modal>
-      )}
     </main>
   );
 }
@@ -314,7 +313,12 @@ export function Guide({ close }: { close: () => void }) {
   return (
     <Modal title="How to Play" close={close}>
       <div className="guide">
-        <h3>Race to six achievements</h3>
+        <h3>Race for achievements</h3>
+        <p>
+          Win with six achievements in the base game. Each extension adds one to the target. Unseen adds
+          a Safe for secrets. Echoes adds a Forecast, bonus points and echo effects that run before
+          dogma.
+        </p>
         <p>
           You and Atlas each choose one opening card in secret. Both cards enter play together. The first
           card alphabetically takes the first turn and gets one action. Each turn after that gives you

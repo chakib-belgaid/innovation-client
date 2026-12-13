@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Cards, Library } from "./cards";
-import { type Game, type Catalog, needsBot } from "./model";
+import { type Game, type Catalog, type Extension, needsBot } from "./model";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
 import { type Entry, appendLog, restoreLog } from "./log";
 import { useMoveEffects } from "./motion";
+import { NewGame } from "./setup";
 import { Table } from "./table";
 import "./theme.css";
 import "./table.css";
@@ -28,7 +29,7 @@ function App() {
   const prepareEffects = useMoveEffects(game, entries);
   const [busy, working] = useState(true);
   const [error, fail] = useState("");
-  const [screen, navigate] = useState<"library" | "guide" | null>(null);
+  const [screen, navigate] = useState<"library" | "guide" | "new" | null>(null);
   const [table, play] = useState(location.hash === "#play");
   function open(active: boolean) {
     if (active !== table) location.hash = active ? "play" : "menu";
@@ -60,11 +61,12 @@ function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [refresh]);
-  async function start() {
+  async function start(extensions: Extension[]) {
     if (busy) return;
     working(true);
     try {
-      setGame(await request<Game>("new", {}));
+      setGame(await request<Game>("new", { extensions }));
+      navigate(null);
       setEntries([]);
       open(true);
     } catch (e) {
@@ -103,7 +105,12 @@ function App() {
     );
     return () => clearTimeout(timer);
   }, [game, busy, table, error, screen, send]);
-  const shared = { busy, start, library: () => navigate("library"), guide: () => navigate("guide") };
+  const shared = {
+    busy,
+    start: () => navigate("new"),
+    library: () => navigate("library"),
+    guide: () => navigate("guide"),
+  };
   return (
     <Cards value={catalog}>
       {catalog &&
@@ -119,6 +126,9 @@ function App() {
         ) : (
           <Menu {...shared} game={game} resume={() => open(true)} />
         ))}
+      {screen === "new" && (
+        <NewGame game={game} busy={busy} start={start} close={() => navigate(null)} />
+      )}
       {screen === "library" && <Library close={() => navigate(null)} />}
       {screen === "guide" && <Guide close={() => navigate(null)} />}
       {error && (

@@ -449,7 +449,8 @@ export function Table({ game, entries, send, busy, menu, library, guide, start }
         <section className="opening">
           <div className="edition">
             <i />
-            Age 1<i />
+            Age 1{game.extensions?.length ? ` · ${game.extensions.map(promptName).join(" + ")}` : ""}
+            <i />
           </div>
           <h1>{bot ? "Revealing cards…" : "Choose your first card"}</h1>
           <p>
