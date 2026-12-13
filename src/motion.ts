@@ -86,8 +86,28 @@ function glint(node: Element | null) {
     { duration: 630 },
   );
 }
+function sealBurst(node: Element, size = 160, time = 780) {
+  const box = node.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const seal = document.createElement("span");
+  seal.className = "dogma-seal";
+  seal.style.left = `${box.x + box.width / 2 - size / 2}px`;
+  seal.style.top = `${box.y + box.height / 2 - size / 2}px`;
+  seal.style.width = `${size}px`;
+  seal.style.height = `${size}px`;
+  temporary(
+    seal,
+    [
+      { opacity: 0, transform: "scale(0.32) rotate(-28deg)" },
+      { opacity: 0.92, transform: "scale(0.95) rotate(8deg)", offset: 0.34 },
+      { opacity: 0, transform: "scale(1.38) rotate(42deg)" },
+    ],
+    time,
+  );
+}
 function celebrate(node: Element) {
   const box = node.getBoundingClientRect();
+  sealBurst(node, 118, 720);
   for (let i = 0; i < 14; i++) {
     const spark = document.createElement("i");
     spark.className = "gold-spark";
@@ -177,7 +197,10 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
       const source = old?.box ?? (area === focused && meld ? botHand : deck)?.getBoundingClientRect();
       if (source) fly(source, target);
       else glint(target);
-    } else if (dogma && entry.card === id && area === actor) glint(target);
+    } else if (dogma && entry.card === id && area === actor) {
+      glint(target);
+      sealBurst(target, Math.max(150, target.getBoundingClientRect().width * 1.15), 820);
+    }
   }
   for (const seat of end.seats) {
     const row =

@@ -15,10 +15,21 @@
   background-position: 79% 15%;
   mask-image: none;
 }
-.village + .shade {
+[data-theme="christmas"] .shade {
   background:
     linear-gradient(90deg, #031917cc, #041b1b96 34%, transparent 62%),
     linear-gradient(0deg, #041a1e87, transparent 26%);
+}
+[data-theme="christmas"] .light-rays {
+  filter: hue-rotate(155deg) saturate(0.55);
+  opacity: 0.28;
+}
+[data-theme="christmas"] .table-rays {
+  opacity: 0.14;
+}
+[data-theme="christmas"] .astrolabe-halo {
+  filter: hue-rotate(150deg) saturate(0.6) brightness(1.1);
+  opacity: 0.62;
 }
 .snow {
   position: absolute;
@@ -147,7 +158,7 @@
     height: 56%;
     background-position: 94% center;
   }
-  .village + .shade {
+  [data-theme="christmas"] .shade {
     background: linear-gradient(#061c1a 4%, transparent 14% 30%, #061c1aa1 43%, #061c1a 60%);
   }
   [data-theme="christmas"] .title-block {

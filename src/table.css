@@ -623,7 +623,9 @@ button.gold,
     inset 0 0 0 3px #dfc3843d,
     2px 2px #13141d,
     3px 3px #75634f;
-  background: #26273b;
+  background:
+    linear-gradient(#121427b8, #121427d9),
+    url("/art/card-back.webp") center / cover no-repeat;
   border-radius: 4px;
 }
 .decks small {
@@ -984,9 +986,10 @@ button.gold,
     grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 480px) {
   .toolbar {
     flex-wrap: wrap;
+    row-gap: 6px;
   }
   .toolbar .turn {
     order: 1;

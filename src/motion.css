@@ -1,6 +1,7 @@
 .face.flying,
 .card-back.flying,
-.gold-spark {
+.gold-spark,
+.dogma-seal {
   position: fixed;
   pointer-events: none;
   z-index: 20;
@@ -12,12 +13,12 @@
     0 0 0 1px #ffdf97;
 }
 .card-back {
-  background: radial-gradient(ellipse, #d8a85f 4%, #323246 13%, #15182b 78%);
+  background: #15182b url("/art/card-back.webp") center / cover no-repeat;
   border: 2px solid #f0c77c;
-  border-radius: 4px;
+  border-radius: 6px;
   box-shadow:
-    inset 0 0 0 2px #302438,
-    inset 0 0 0 3px #d8a85f;
+    0 10px 24px #04071699,
+    inset 0 0 0 1px #ffe7b055;
 }
 .gold-spark {
   width: 5px;
@@ -25,7 +26,135 @@
   background: #ffe5a0;
   box-shadow: 0 0 8px #f7af3e;
 }
+.dogma-seal {
+  z-index: 21;
+  background: url("/art/astrolabe-halo.webp") center / contain no-repeat;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 14px #f7af3e88);
+}
+
+/* Tactile card-face light sheen overlay and subtle deck art texture */
+.face::after {
+  content: "";
+  position: absolute;
+  inset: -15% auto -15% -45%;
+  width: 48%;
+  background: linear-gradient(105deg, transparent, #fff7d638 48%, transparent);
+  transform: translateX(-160%) skewX(-20deg);
+  pointer-events: none;
+  z-index: 2;
+}
+.set-art img {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.set-choice:hover:enabled .set-art img {
+  transform: scale(1.06);
+}
+.dots i {
+  transition:
+    background-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.3s ease;
+}
+.dots i.lit {
+  transform: rotate(45deg) scale(1.25);
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  /* Native top-layer dialog entry scale */
+  dialog {
+    transform: translateY(10px) scale(0.97);
+  }
+  dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+  @starting-style {
+    dialog[open] {
+      transform: translateY(10px) scale(0.97);
+    }
+  }
+
+  /* Living main screen scenes, parallax rays, and celestial astrolabe */
+  .scene.active {
+    animation: ken-burns 26s ease-in-out infinite alternate;
+  }
+  .scene.entering {
+    animation:
+      scene-in 0.75s ease-out both,
+      ken-burns 26s ease-in-out infinite alternate;
+  }
+  .scene.outgoing {
+    animation: scene-out 0.75s ease-out both;
+  }
+  .light-rays::before {
+    animation: rays-sway 16s ease-in-out infinite alternate;
+  }
+  .astrolabe-halo {
+    animation:
+      halo-spin 84s linear infinite,
+      halo-breathe 8s ease-in-out infinite alternate;
+  }
+  .crest-ring {
+    animation: ring-counter-spin 120s linear infinite;
+  }
+  .crest-core {
+    animation: core-breathe 6.5s ease-in-out infinite alternate;
+  }
+  .frame svg {
+    animation: corner-glow 7s ease-in-out infinite alternate;
+  }
+
+  /* Staggered main menu reveal — visible on first frame, gentle settle */
+  .title-block .crest-stage {
+    animation: menu-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .title-block h1 {
+    animation: menu-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+  }
+  .title-block .edition {
+    animation: menu-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  }
+  .title-block nav > .plaque {
+    animation: menu-rise 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  }
+  .title-block nav > .plaque:nth-child(2) {
+    animation-delay: 0.14s;
+  }
+  .title-block nav > .plaque:nth-child(3) {
+    animation-delay: 0.18s;
+  }
+  .title-block nav > .plaque:nth-child(4) {
+    animation-delay: 0.22s;
+  }
+  .plaque.primary span::after {
+    animation: foil-sweep 6.8s ease-in-out 1.4s infinite;
+  }
+
+  /* Tactile hover sheen on cards */
+  .stack:hover .face::after,
+  .gallery button:hover .face::after,
+  .opener:hover:enabled .face::after,
+  .hand-cards button:enabled:hover .face::after {
+    animation: card-sheen 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Live table feedback */
+  .decks .active strong {
+    animation: deck-beacon 2.8s ease-in-out infinite alternate;
+  }
+  .result > svg {
+    animation: prize 1s ease-out both;
+  }
+  .player[data-active="true"] .player-line h2 svg {
+    animation: actor-pulse 2.4s ease-in-out infinite alternate;
+  }
+  .turn[data-yours="true"] {
+    animation: turn-glow 3.2s ease-in-out infinite alternate;
+  }
+  .actions > button.can-claim {
+    animation: claim-pulse 2.4s ease-in-out infinite alternate;
+  }
+
   .recent li:first-child {
     animation: inscribe 0.42s ease-out both;
   }
@@ -35,11 +164,222 @@
   .opener:nth-child(2) .face {
     animation-delay: 0.11s;
   }
-  dialog[open] {
-    animation: unfold 0.17s ease-out;
+
+  /* Same-document View Transitions between menu/table and themes */
+  ::view-transition-old(root) {
+    animation: vt-out 0.28s ease-out both;
   }
-  .result > svg {
-    animation: prize 1s ease-out both;
+  ::view-transition-new(root) {
+    animation: vt-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* User pause control for persistent ambient motion (WCAG 2.2.2) */
+[data-motion="paused"] .scene-stage {
+  transform: none;
+}
+[data-motion="paused"]
+  :is(
+    .scene,
+    .light-rays::before,
+    .astrolabe-halo,
+    .crest-ring,
+    .crest-core,
+    .frame svg,
+    .fireflies i,
+    .snow i,
+    .plaque.primary span::after,
+    .decks .active strong,
+    .player[data-active="true"] .player-line h2 svg,
+    .turn[data-yours="true"],
+    .actions > button.can-claim
+  ) {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+  .set-art img {
+    transition: none;
+  }
+}
+
+@keyframes scene-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes scene-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ken-burns {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.075) translate3d(-1.4%, -0.8%, 0);
+  }
+}
+@keyframes rays-sway {
+  from {
+    transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -9px), 0) scale(1.02)
+      rotate(-1.4deg);
+    opacity: 0.72;
+  }
+  to {
+    transform: translate3d(calc(var(--px, 0) * -14px - 8px), calc(var(--py, 0) * -9px + 5px), 0)
+      scale(1.08) rotate(1.4deg);
+    opacity: 1;
+  }
+}
+@keyframes halo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes halo-breathe {
+  from {
+    opacity: 0.56;
+  }
+  to {
+    opacity: 0.88;
+  }
+}
+@keyframes ring-counter-spin {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+@keyframes core-breathe {
+  from {
+    transform: scale(0.97);
+    opacity: 0.88;
+  }
+  to {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+@keyframes corner-glow {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes menu-rise {
+  from {
+    opacity: 0.86;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes foil-sweep {
+  0%,
+  72% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(460%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+@keyframes card-sheen {
+  from {
+    transform: translateX(-160%) skewX(-20deg);
+    opacity: 0.85;
+  }
+  to {
+    transform: translateX(420%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+@keyframes deck-beacon {
+  from {
+    box-shadow: 0 0 10px #e6a55855;
+  }
+  to {
+    box-shadow:
+      0 0 20px #ffd278aa,
+      0 0 0 1px #ffeaad;
+  }
+}
+@keyframes actor-pulse {
+  from {
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--player) 45%, transparent));
+    transform: scale(1);
+  }
+  to {
+    filter: drop-shadow(0 0 9px color-mix(in srgb, var(--player) 85%, transparent));
+    transform: scale(1.1);
+  }
+}
+@keyframes turn-glow {
+  from {
+    text-shadow: 0 0 6px #edc88228;
+  }
+  to {
+    text-shadow: 0 0 14px #ffdd9666;
+  }
+}
+@keyframes claim-pulse {
+  from {
+    box-shadow:
+      inset 0 0 0 3px #ffd27661,
+      inset 0 0 0 4px #8f5a3f77,
+      0 5px 13px #0e0a1c55;
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 3px #ffe6a199,
+      inset 0 0 0 4px #8f5a3f77,
+      0 0 20px #f7c36a77;
+  }
+}
+@keyframes vt-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.99);
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: scale(1.01);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes inscribe {
@@ -57,16 +397,6 @@
   from {
     opacity: 0;
     transform: perspective(900px) translateY(-18px) rotateY(48deg);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes unfold {
-  from {
-    opacity: 0.6;
-    transform: translateY(6px) scale(0.98);
   }
   to {
     opacity: 1;

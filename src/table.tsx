@@ -274,10 +274,12 @@ function Player({
   name,
   show,
   compact,
+  active,
 }: {
   name: string;
   compact: boolean;
   enabled?: Extension[];
+  active?: boolean;
   v: View;
   seat: Seat;
   show: (panel: Panel) => void;
@@ -292,6 +294,7 @@ function Player({
   return (
     <section
       data-player={seat}
+      data-active={active || undefined}
       className={`player ${mine ? "mine" : "opponent"}`}
       aria-label={`${name} board`}
     >
@@ -540,7 +543,11 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           <House />
         </button>
         <span className="wordmark">Innovation</span>
-        <div className="turn" role="status">
+        <div
+          className="turn"
+          role="status"
+          data-yours={(!setup && !v.status.finished && !bot) || undefined}
+        >
           {v.status.finished
             ? outcome
             : setup
@@ -671,6 +678,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                 v={v}
                 seat={focused}
                 name={name(focused)}
+                active={!v.status.finished && actor === focused}
                 show={show}
               />
             </div>
@@ -681,6 +689,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
               v={v}
               seat={v.viewer}
               name={name(v.viewer)}
+              active={!v.status.finished && actor === v.viewer}
               show={show}
             />
             <section className="hand">

@@ -26,6 +26,9 @@ const cookie = `innovation_${process.env.PORT ?? "4173"}`;
 const assets = new Map<string, string>();
 assets.set("/", "index.html");
 assets.set("/art/christmas-village.webp", "src/christmas.webp");
+assets.set("/art/card-back.webp", "src/card-back.webp");
+assets.set("/art/astrolabe-halo.webp", "src/astrolabe-halo.webp");
+assets.set("/art/celestial-rays.webp", "src/celestial-rays.webp");
 for (const name of new Bun.Glob("*.{js,css,woff2,svg}").scanSync("dist"))
   assets.set(`/${name}`, `dist/${name}`);
 for (const id of [...Object.keys(catalog.cards), ...Object.keys(catalog.special)]) {
