@@ -165,3 +165,11 @@ dialog:has(.game-setup) {
     font-size: 11px;
   }
 }
+.roster .lineup + .player-count {
+  margin-top: 14px;
+}
+.invite-note {
+  margin-top: 8px;
+  color: #d5cfc4;
+  font-size: 14px;
+}

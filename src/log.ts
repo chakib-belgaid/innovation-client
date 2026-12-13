@@ -4,8 +4,7 @@ import {
   type Seat,
   type View,
   colors,
-  seatOrder,
-  playerName,
+  nameOf,
   actingSeat,
   board,
   achievementCount,
@@ -24,9 +23,11 @@ export type Entry = {
   card?: string;
 };
 
-function fallback(text: string, id: number, c: Catalog): Entry {
-  const seat = seatOrder.find((s) => text.startsWith(`${playerName[s]} `)) ?? "you";
-  const ref = text.slice(playerName[seat].length).match(/^ (?:melded|activated) (.+)\.$/)?.[1];
+function fallback(text: string, id: number, c: Catalog, g: Game): Entry {
+  // Longer names first, so "Mia Rose" is never read as "Mia".
+  const seats = [...g.view.seats].sort((a, b) => nameOf(g, b).length - nameOf(g, a).length);
+  const seat = seats.find((s) => text.startsWith(`${nameOf(g, s)} `)) ?? g.view.viewer;
+  const ref = text.slice(nameOf(g, seat).length).match(/^ (?:melded|activated) (.+)\.$/)?.[1];
   const card = ref && Object.values(c.cards).find((card) => card.name === ref);
   return { id, seat, text, details: [], card: card ? card.id : undefined };
 }
@@ -43,10 +44,11 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
     const delta = pile(b, zone, seat).count - pile(a, zone, seat).count;
     if (delta) notes.push(`${signed(delta)} in ${promptName(zone)}`);
   }
-  const points = (v: View) => (seat === "you" ? yourPoints(v, c) : pile(v, "score", seat).count);
+  const mine = seat === b.viewer;
+  const points = (v: View) => (mine ? yourPoints(v, c) : pile(v, "score", seat).count);
   const score = points(b) - points(a);
   if (score) {
-    const unit = seat === "you" ? "point" : "scored card";
+    const unit = mine ? "point" : "scored card";
     notes.push(`${signed(score)} ${unit}${Math.abs(score) === 1 ? "" : "s"}`);
   }
   const gained = (b.store.specials[seat] ?? []).filter((id) => !a.store.specials[seat]?.includes(id));
@@ -74,25 +76,25 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
   const a = before.view,
     b = after.view;
   const actor = actingSeat(a);
-  const name = playerName[actor];
-  const entry = fallback(after.history[0] ?? `${name} played.`, after.streamSeq, c);
+  const name = nameOf(after, actor);
+  const entry = fallback(after.history[0] ?? `${name} played.`, after.streamSeq, c, after);
   entry.turn = a.store.turn.turnNumber;
   entry.seat = actor;
   if (a.store.turn.phase === "setup") {
     if (b.store.turn.phase === "playing") {
       const opening = (s: Seat) =>
         b.piles.find((p) => p.zone === "board" && p.seat === s && p.count)?.cards?.at(-1);
-      const you = opening("you");
+      const you = opening(b.viewer);
       if (you) {
         entry.text = `You opened with ${c.cards[you].name}.`;
         entry.details = b.seats
-          .filter((s) => s !== "you")
+          .filter((s) => s !== b.viewer)
           .flatMap((s) => {
             const card = opening(s);
-            return card ? [`${playerName[s]} opened with ${c.cards[card].name}.`] : [];
+            return card ? [`${nameOf(after, s)} opened with ${c.cards[card].name}.`] : [];
           });
         entry.card = you;
-        entry.seat = "you";
+        entry.seat = b.viewer;
       }
     }
     return entry;
@@ -107,11 +109,11 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
   }
   for (const s of b.seats) {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");
-    if (notes.length) entry.details.push(`${playerName[s]} · ${notes.join(", ")}`);
+    if (notes.length) entry.details.push(`${nameOf(after, s)} · ${notes.join(", ")}`);
   }
   if (b.status.finished) {
     const winners = b.status.winners;
-    const winner = winners.length ? `${winners.map((s) => playerName[s]).join(" & ")} won` : "Draw";
+    const winner = winners.length ? `${winners.map((s) => nameOf(after, s)).join(" & ")} won` : "Draw";
     entry.details.push(`${winner} · ${promptName(b.status.reason ?? "Game over")}`);
   }
   return entry;
@@ -130,7 +132,7 @@ export function restoreLog(game: Game, c: Catalog): Entry[] {
   } catch {
     /* The engine's history is also available without browser storage. */
   }
-  return game.history.map((line, i) => fallback(line, -i - 1, c));
+  return game.history.map((line, i) => fallback(line, -i - 1, c, game));
 }
 export function appendLog(before: Game, next: Game, c: Catalog, entries: Entry[]) {
   const entry = describeMove(before, next, c);

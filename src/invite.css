@@ -1,0 +1,90 @@
+.name-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+.name-field label {
+  font: 600 15px var(--display);
+}
+.name-field input,
+.invite input {
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101421;
+}
+.name-field small {
+  color: #d5cfc4;
+}
+.join-form {
+  display: grid;
+  gap: 14px;
+}
+.join-form .gold {
+  justify-self: start;
+}
+.invites {
+  display: grid;
+  gap: 10px;
+  width: min(760px, 100%);
+  text-align: left;
+}
+.opening .invites {
+  margin: -12px auto 30px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0f1322;
+}
+.invites > p,
+.opening .invites > p {
+  margin: 0;
+  color: #d5cfc4;
+}
+.invite {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.invite-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--player);
+  font-weight: 650;
+}
+.invite-name svg {
+  height: 17px;
+}
+.invite button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101421;
+  white-space: nowrap;
+}
+.invite button:hover:enabled {
+  border-color: var(--gold);
+}
+.invite button svg {
+  height: 16px;
+}
+@media (max-width: 640px) {
+  .invite {
+    grid-template-columns: 1fr 1fr;
+  }
+  .invite-name,
+  .invite input {
+    grid-column: 1 / -1;
+  }
+}
+.form-error {
+  color: #ffb4a6;
+}

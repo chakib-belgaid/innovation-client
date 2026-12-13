@@ -139,7 +139,8 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
   const botHand = document.querySelector<HTMLElement>(".opponent [data-stat=hand]");
   if (deck)
     for (const seat of end.seats) {
-      if (seat === "you" || pile(end, "hand", seat).count <= pile(start, "hand", seat).count) continue;
+      if (seat === end.viewer || pile(end, "hand", seat).count <= pile(start, "hand", seat).count)
+        continue;
       const dest =
         seat === focused
           ? botHand
@@ -180,7 +181,7 @@ function showMove(previous: Frame, next: Game, entry: Entry) {
   }
   for (const seat of end.seats) {
     const row =
-      seat === "you" || seat === focused
+      seat === end.viewer || seat === focused
         ? `.player[data-player="${seat}"]`
         : `.opponent-tabs [data-player="${seat}"]`;
     if (pile(start, "score", seat).count !== pile(end, "score", seat).count)
