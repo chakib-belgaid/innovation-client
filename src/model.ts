@@ -1,7 +1,10 @@
 export const extensions = ["unseen", "echoes"] as const;
 export type Extension = (typeof extensions)[number];
 export type SetId = "base" | Extension;
-export type Seat = "you" | "bot";
+export const seatOrder = ["you", "bot", "bot2", "bot3"] as const;
+export type Seat = (typeof seatOrder)[number];
+export const playerName: Record<Seat, string> = { you: "You", bot: "Atlas", bot2: "Sage", bot3: "Iris" };
+type PerPlayer<T> = Record<"you" | "bot", T> & Partial<Record<Seat, T>>;
 export const colors = ["red", "yellow", "green", "blue", "purple"] as const;
 export type Color = (typeof colors)[number];
 export const specials = ["wonder", "empire", "universe", "world", "monument"] as const;
@@ -19,6 +22,7 @@ export type Card = {
 };
 export type Glyph = { silhouette: string; detail?: string };
 export type Catalog = {
+  maxPlayers?: number;
   sets: Record<SetId, { available: number; total: number }>;
   special: Record<string, { set: SetId; name: string; description: string }>;
   cards: Record<string, Card>;
@@ -58,9 +62,10 @@ export type View = {
   store: {
     turn: { phase: "setup" | "playing"; active: number; actionsRemaining: number; turnNumber: number };
     target: number;
-    specials: Record<Seat, string[]>;
+    specials: PerPlayer<string[]>;
+    eliminated?: Seat[];
     specialPool: string[];
-    meldCommitted: Record<Seat, boolean>;
+    meldCommitted: PerPlayer<boolean>;
   };
 };
 export type Snapshot = {
@@ -137,6 +142,15 @@ export function supply(v: View, age: number) {
 }
 export function drawnAge(before: View, after: View) {
   return eras.find((age) => supply(before, age) > supply(after, age));
+}
+// Pending choices can belong to a different player from the active turn.
+export function actingSeat(v: View): Seat {
+  if (v.pending) return v.pending.seat;
+  if (v.store.turn.phase === "setup") return v.seats.find((s) => !v.store.meldCommitted[s]) ?? v.viewer;
+  return v.seats[v.store.turn.active];
+}
+export function opponents(v: View) {
+  return v.seats.filter((s) => s !== v.viewer && !v.store.eliminated?.includes(s));
 }
 export function needsBot(g: Snapshot) {
   return !g.view.status.finished && g.legalActions.length === 0;

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import type { Card, Catalog } from "../src/model";
+import { type Card, type Catalog, seatOrder } from "../src/model";
 import type { Plugin } from "./rules";
 
 export async function readCatalog(root: string, plugins: Plugin[]): Promise<Catalog> {
@@ -49,6 +49,7 @@ export async function readCatalog(root: string, plugins: Plugin[]): Promise<Cata
       }
     }
     return {
+      maxPlayers: seatOrder.length,
       cards,
       sets,
       special,

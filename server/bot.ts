@@ -1,4 +1,4 @@
-import { type Action, type Catalog, type Snapshot, board, icons } from "../src/model";
+import { type Action, type Catalog, type Snapshot, board, icons, opponents } from "../src/model";
 
 // Only use the engine's projection for the acting seat, including public icon counts.
 export function choose(s: Snapshot, c: Catalog, random = Math.random) {
@@ -14,7 +14,7 @@ export function choose(s: Snapshot, c: Catalog, random = Math.random) {
     return { index: actions.indexOf(answer), selected };
   }
   const mine = icons(v, seat, c);
-  const theirs = icons(v, seat === "you" ? "bot" : "you", c);
+  const others = opponents(v).map((s) => icons(v, s, c));
   function weight(a: Action): number {
     if (a.type === "achieve") return 100 + a.age;
     if (a.type === "draw") return 4 + random() * 5;
@@ -22,7 +22,7 @@ export function choose(s: Snapshot, c: Catalog, random = Math.random) {
     const card = c.cards[a.card];
     const top = board(v, seat, card.color).cards?.at(-1);
     if (a.type === "dogma") {
-      const ahead = (mine[card.featured] ?? 0) > (theirs[card.featured] ?? 0);
+      const ahead = others.some((theirs) => (mine[card.featured] ?? 0) > (theirs[card.featured] ?? 0));
       const useless = !ahead && card.effects.every((e) => e.kind === "demand");
       if (useless) return 0;
       const useful = card.effects.some((e) => /score|achieve|draw and meld/i.test(e.text));

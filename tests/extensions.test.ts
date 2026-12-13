@@ -1,7 +1,7 @@
 import { position } from "../e2e/table.fixture";
 import { type Catalog, bonusPoints, pile } from "../src/model";
 import { expect, test } from "bun:test";
-import { selectExtensions } from "../server/matches";
+import { selectedSeats, selectExtensions } from "../server/matches";
 
 test("only installed extensions are allowed, in a stable order with Base implicit", () => {
   expect(selectExtensions([])).toEqual([]);
@@ -27,4 +27,10 @@ test("splayed Echoes bonuses use the highest visible value plus one for each oth
   expect(bonusPoints(game.view, "you", catalog)).toBe(6);
   red.attrs.splay = "none";
   expect(bonusPoints(game.view, "you", catalog)).toBe(1);
+});
+
+test("player counts must be integers from 2 to 4", () => {
+  for (const count of [1, 5, 3.5, "3", false, null])
+    expect(() => selectedSeats(count)).toThrow("players");
+  expect(selectedSeats(4)).toEqual(["you", "bot", "bot2", "bot3"]);
 });

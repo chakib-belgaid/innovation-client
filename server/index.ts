@@ -79,10 +79,10 @@ const server = Bun.serve({
           !body ||
           typeof body !== "object" ||
           Array.isArray(body) ||
-          Object.keys(body).some((k) => k !== "extensions")
+          Object.keys(body).some((k) => k !== "extensions" && k !== "players")
         )
           throw new Problem("Invalid game options.", 400);
-        return reply(await games.start(key, body.extensions));
+        return reply(await games.start(key, body.extensions, body.players));
       }
       if (pathname === "/api/move") return reply(await games.move(key, await req.json()));
       return new Response(null, { status: 404 });
