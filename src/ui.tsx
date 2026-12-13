@@ -27,11 +27,13 @@ export function Modal({
   children,
   close,
   wide = false,
+  footer,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   wide?: boolean;
+  footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -56,6 +58,7 @@ export function Modal({
         </button>
       </header>
       <div className="dialog-body">{children}</div>
+      {footer}
     </dialog>
   );
 }
@@ -413,6 +416,20 @@ export function Guide({ close }: { close: () => void }) {
           The base game requires six achievements with two players, five with three players and four with
           four players. Each extension adds one to the target. Unseen adds a Safe for secrets. Echoes
           adds a Forecast, bonus points and echo effects that run before dogma.
+        </p>
+        <p>
+          Cities trigger icons when melded. Visible fountains and eligible flags count as achievements. A
+          matching top city can endorse a dogma by junking a card from your hand.
+        </p>
+        <p>
+          Artifacts can enter your Display when you cover a top card. On your next turn, resolve the free
+          Showcase before your normal actions. You can later meld an artifact from your Museum.
+        </p>
+        <p>
+          Figures bring historical leaders with passive Karma effects and Person icons. You may activate
+          a dogma with Auspice to compare Person icons instead, or junk your hand to issue one of the
+          five Decrees. If you end an action with more than one top Figure, extra Figures fade to your
+          score pile.
         </p>
         <p>
           Everyone chooses one opening card in secret. All cards enter play together. The first card

@@ -13,6 +13,8 @@ import {
   actingSeat,
   playerName,
   seatOrder,
+  pile,
+  promptName,
 } from "../src/model";
 import { choose } from "./bot";
 
@@ -47,7 +49,8 @@ export class Problem extends Error {
 }
 
 // History is stored with seat references so every player reads it from their own seat.
-function describe(action: Action, seat: Seat, catalog: Catalog) {
+function describe(action: Action, view: Snapshot["view"], catalog: Catalog) {
+  const seat = view.viewer;
   const name = `@${seat}`;
   switch (action.type) {
     case "initial_meld":
@@ -55,9 +58,28 @@ function describe(action: Action, seat: Seat, catalog: Catalog) {
     case "draw":
       return `${name} drew a card.`;
     case "achieve":
-      return `${name} claimed Age ${action.age}.`;
-    case "dogma":
-      return `${name} activated ${catalog.cards[action.card].name}.`;
+      return action.fromBoardColor
+        ? `${name} claimed ${action.fromBoardColor} top card (Age ${action.age}).`
+        : `${name} claimed Age ${action.age}.`;
+    case "dogma": {
+      const target =
+        action.boardOwner && action.boardOwner !== seat ? ` on @${action.boardOwner}’s board` : "";
+      const mod = action.endorseCityColor ? " with Endorse" : action.auspice ? " with Auspice" : "";
+      return `${name} activated ${catalog.cards[action.card].name}${target}${mod}.`;
+    }
+    case "showcase": {
+      const card = pile(view, "display", seat).cards?.[0];
+      return card
+        ? `${name} showcased ${catalog.cards[card].name}${action.dogma ? " and activated its dogma" : ""}.`
+        : `${name} resolved Showcase.`;
+    }
+    case "decree": {
+      const decree = catalog.decrees?.[action.decreeId]?.name ?? promptName(action.decreeId);
+      const holder = view.store.decrees?.[action.decreeId];
+      return holder && holder !== seat
+        ? `${name} returned ${decree} Decree.`
+        : `${name} issued ${decree} Decree.`;
+    }
     case "meld":
       return `${name} melded ${catalog.cards[action.card].name}.`;
     case "answer":
@@ -222,7 +244,7 @@ export function matches(
     const rows = seatsOf.all(match.matchId);
     const players = Object.fromEntries(rows.map((row) => [row.seat, display(row, viewer)]));
     const history = (JSON.parse(match.history) as string[]).map((line) =>
-      line.replace(/^@(\w+)/, (ref, seat: Seat) => players[seat]?.name ?? ref),
+      line.replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref),
     );
     const game: Game = {
       ...snapshot,
@@ -268,6 +290,8 @@ export function matches(
     const friends = selectedFriends(invited, seats.length);
     const name = friends ? cleanName(host) : null;
     const enabled = selectExtensions(selection);
+    if (enabled.some((id) => !catalog.sets[id]?.available))
+      throw new Problem("Choose extensions that are installed on this table.", 400);
     const { matchId, joinCodes } = await engine<{ matchId: string; joinCodes: Record<Seat, string> }>(
       "",
       undefined,
@@ -411,7 +435,7 @@ export function matches(
         ...command,
         commandId: crypto.randomUUID(),
       });
-      const line = describe(action, seat, catalog);
+      const line = describe(action, snapshot.view, catalog);
       const history = line
         ? [line, ...JSON.parse(match.history)].slice(0, 100)
         : JSON.parse(match.history);

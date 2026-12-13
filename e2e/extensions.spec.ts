@@ -2,7 +2,15 @@ import { position } from "./table.fixture";
 import { expect, test } from "@playwright/test";
 import { type Game, type Catalog, type Extension, pile, promptName, extensions } from "../src/model";
 
-const options: Extension[][] = [[], ["unseen"], ["echoes"], ["unseen", "echoes"]];
+const options: Extension[][] = [
+  [],
+  ["unseen"],
+  ["echoes"],
+  ["cities"],
+  ["artifacts"],
+  ["figures"],
+  ["unseen", "echoes", "cities", "artifacts", "figures"],
+];
 for (const width of [1440, 390]) {
   test(`choose and resume each extension combination at ${width}px`, async ({ page }) => {
     const errors: string[] = [];
@@ -30,6 +38,8 @@ for (const width of [1440, 390]) {
       await page.getByLabel("Card set").selectOption(id);
       await expect(page.locator(".gallery button")).toHaveCount(catalog.sets[id].available);
     }
+    await page.getByLabel("Age", { exact: true }).selectOption("0");
+    await expect(page.locator(".gallery button")).toHaveCount(15);
     await button("Close").click();
     let old = "";
     for (const enabled of options) {
@@ -53,7 +63,7 @@ for (const width of [1440, 390]) {
         catalog.sets.base.available,
       );
       await expect(picker.getByRole("status")).toContainText(`${n} cards`);
-      if (enabled.length === 2) await capture("both");
+      if (enabled.length === extensions.length) await capture("all-five");
       const response = page.waitForResponse("**/api/new");
       await button(old ? "Replace game" : "Start game").click();
       const res = await response;
@@ -68,7 +78,7 @@ for (const width of [1440, 390]) {
       await page.reload();
       await expect(page.locator(".opener")).toHaveCount(2);
       expect((await state()).extensions).toEqual(enabled);
-      if (enabled.length === 2) await capture("expanded-opening");
+      if (enabled.length === extensions.length) await capture("expanded-opening");
       await button("Main menu").click();
       await button("New Game").click();
       await button("Unseen").click();
@@ -78,7 +88,8 @@ for (const width of [1440, 390]) {
       await expect(page.locator(".opener")).toHaveCount(2);
       await page.locator(".opener").first().click();
       await expect(page.locator(".mine .stack").first()).toBeVisible();
-      if (enabled.length === 2) await capture("expanded-board");
+      if (enabled.length === extensions.length) await capture("expanded-board");
+      if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
       await button("Main menu").click();
     }
     expect(errors).toEqual([]);

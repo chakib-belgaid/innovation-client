@@ -21,7 +21,8 @@
   padding: 11px 12px;
   gap: 13px;
 }
-.special-list .special[data-player] {
+.special-list .special[data-player],
+.decree-list .decree[data-player] {
   border-radius: 9px;
   border-color: color-mix(in srgb, var(--player) 52%, transparent);
   background-color: color-mix(in srgb, var(--player) 19%, #101422);

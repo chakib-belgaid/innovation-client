@@ -14,11 +14,17 @@ import {
   Sparkles,
   Eye,
   UserPlus,
+  Landmark,
+  Gem,
+  Scale,
 } from "lucide-react";
 import { useState } from "react";
 import { Face, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
+  type Color,
+  type DecreeId,
+  decreeIds,
   nameOf,
   botTurn,
   actingSeat,
@@ -31,6 +37,8 @@ import {
   type View,
   type Extension,
   supply,
+  supplyAges,
+  drawSupply,
   bonusPoints,
   yourPoints,
   colors,
@@ -40,6 +48,9 @@ import {
   pile,
   achievements,
   achievementCount,
+  cityAchievements,
+  figureAchievements,
+  heldDecrees,
   specials,
   promptName,
   needsBot,
@@ -65,8 +76,45 @@ type TableProps = {
   guide: () => void;
   start: () => void;
 };
-type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string };
-type Panel = Inspect | "history" | "achievements" | "score" | "forecast" | "invites" | null;
+type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string; owner?: Seat };
+type Panel =
+  | Inspect
+  | { kind: "museum"; seat: Seat }
+  | { kind: "hand"; seat: Seat }
+  | "history"
+  | "achievements"
+  | "decrees"
+  | "score"
+  | "forecast"
+  | "invites"
+  | null;
+const decreeInfo: Record<DecreeId, { name: string; color: Color; text: string }> = {
+  "figures-war": {
+    name: "War",
+    color: "red",
+    text: "Choose a value. Return all opponent top cards of that value.",
+  },
+  "figures-trade": {
+    name: "Trade",
+    color: "green",
+    text: "Draw three cards of your highest top card’s age.",
+  },
+  "figures-expansion": {
+    name: "Expansion",
+    color: "yellow",
+    text: "Splay one color on your board up.",
+  },
+  "figures-rivalry": {
+    name: "Rivalry",
+    color: "purple",
+    text: "Return up to three cards from an opponent’s score pile and all their top Figures.",
+  },
+  "figures-advancement": {
+    name: "Advancement",
+    color: "blue",
+    text: "Draw a card two ages above your highest top card.",
+  },
+};
 const goals: Record<Special, string> = {
   empire: "Show at least three each of castles, crowns, leaves, bulbs, factories and clocks.",
   monument: "Have a demand effect on at least four top cards.",
@@ -93,10 +141,34 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
         Reach {v.store.target} achievements to win. Each age requires a top card of that age or higher
         and the listed score.
       </p>
+      {game.extensions?.includes("cities") && (
+        <p>
+          Flags and fountains count for {cityAchievements(v, v.viewer, catalog)} of your achievements.
+        </p>
+      )}
+      {game.extensions?.includes("artifacts") && (
+        <p>
+          Museum checks have secured {v.store.claimedMuseums?.[v.viewer]?.length ?? 0} achievements for
+          you.
+        </p>
+      )}
+      {game.extensions?.includes("figures") && (
+        <p>
+          Decrees count for {heldDecrees(v, v.viewer)}
+          {figureAchievements(v, v.viewer, catalog) > 0
+            ? ` and active Figures add ${figureAchievements(v, v.viewer, catalog)}`
+            : ""}{" "}
+          of your achievements.
+        </p>
+      )}
       <div className="claims">
         {eras.slice(0, 10).map((age) => {
           const index = game.legalActions.findIndex(
-            (a) => a.type === "achieve" && a.age === age && a.fromSafeIndex === undefined,
+            (a) =>
+              a.type === "achieve" &&
+              a.age === age &&
+              a.fromSafeIndex === undefined &&
+              a.fromBoardColor === undefined,
           );
           const yours = pile(v, "achievements", v.viewer, String(age)).count;
           const available = pile(v, "achievementPool", undefined, String(age)).count;
@@ -127,6 +199,32 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
           );
         })}
       </div>
+      {game.legalActions.some((a) => a.type === "achieve" && a.fromBoardColor) && (
+        <>
+          <h3>Achieve from board</h3>
+          <div className="choices board-claims">
+            {game.legalActions.flatMap((a, index) => {
+              if (a.type !== "achieve" || !a.fromBoardColor) return [];
+              const top = board(v, v.viewer, a.fromBoardColor).cards?.at(-1);
+              return [
+                <button
+                  type="button"
+                  className="can-claim"
+                  key={`board-${a.fromBoardColor}`}
+                  disabled={busy}
+                  onClick={() => send(index)}
+                >
+                  <span>
+                    {top ? catalog.cards[top].name : promptName(a.fromBoardColor)} ·{" "}
+                    {promptName(a.fromBoardColor)} · Age {a.age}
+                  </span>
+                  <span>Claim</span>
+                </button>,
+              ];
+            })}
+          </div>
+        </>
+      )}
       {game.extensions?.includes("unseen") && (
         <>
           <h3>Your Safe</h3>
@@ -189,6 +287,55 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
     </>
   );
 }
+function DecreeList({ game, send, busy }: { game: Game; send: Send; busy: boolean }) {
+  const v = game.view;
+  const catalog = useCards();
+  return (
+    <>
+      <p>
+        Junk your hand to issue an eligible Decree (three Figures of matching color or three different
+        Figures of the same age). Issuing an opponent’s Decree returns it to the supply instead.
+      </p>
+      <div className="decree-list">
+        {decreeIds.map((id) => {
+          const info = decreeInfo[id];
+          const label = catalog.decrees?.[id]?.name ?? info.name;
+          const color = catalog.decrees?.[id]?.color ?? info.color;
+          const owner = v.store.decrees?.[id] ?? null;
+          const index = game.legalActions.findIndex((a) => a.type === "decree" && a.decreeId === id);
+          return (
+            <div
+              key={id}
+              className={`decree ${color}`}
+              data-decree={id}
+              data-player={owner ?? undefined}
+            >
+              <div className="decree-head">
+                <b>{label}</b>
+                <span className="special-state" data-claimed={owner ? true : undefined}>
+                  {owner ? (
+                    <>
+                      <Emblem seat={owner} />
+                      {nameOf(game, owner)}
+                    </>
+                  ) : (
+                    "Available"
+                  )}
+                </span>
+              </div>
+              <p>{info.text}</p>
+              {index >= 0 && (
+                <button type="button" className="gold" disabled={busy} onClick={() => send(index)}>
+                  {owner && owner !== v.viewer ? `Return ${label} Decree` : `Issue ${label} Decree`}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
 function Choice({
   q,
   send,
@@ -220,7 +367,12 @@ function Choice({
         {q.options.map((o) => {
           const [prefix, suffix] = o.id.split(":");
           const seat = seatOrder.find((s) => s === prefix);
-          const name = seat ? nameOf(game, seat) : promptName(prefix);
+          const indexedScore = /^\d+$/.test(prefix) && suffix?.startsWith("age_");
+          const name = seat
+            ? nameOf(game, seat)
+            : indexedScore
+              ? `Card ${Number(prefix) + 1}`
+              : promptName(prefix);
           const id = suffix ?? prefix;
           const c = Object.hasOwn(cards, id) ? cards[id] : null;
           const pos = chosen.indexOf(o.id);
@@ -291,6 +443,10 @@ function Player({
   const points = mine ? yourPoints(v, c) : 0;
   const safe = pile(v, "safe", seat);
   const forecast = pile(v, "forecast", seat);
+  const display = pile(v, "display", seat).cards?.[0];
+  const museum = pile(v, "museum", seat);
+  const revealedHand = !mine ? (pile(v, "hand", seat).cards ?? []) : [];
+  const decrees = heldDecrees(v, seat);
   return (
     <section
       data-player={seat}
@@ -339,13 +495,13 @@ function Player({
             onClick={() => show("achievements")}
           >
             <Trophy />
-            {achievementCount(v, seat)}/{v.store.target}
+            {achievementCount(v, seat, c)}/{v.store.target}
           </button>
         </div>
       </div>
-      {!!enabled?.length && (
+      {(enabled?.some((set) => set !== "cities") || revealedHand.length > 0) && (
         <div className="extensions-row">
-          {enabled.includes("unseen") &&
+          {enabled?.includes("unseen") &&
             (mine ? (
               <button type="button" onClick={() => show("achievements")}>
                 <Vault />
@@ -357,7 +513,7 @@ function Player({
                 Safe · {safe.count}
               </span>
             ))}
-          {enabled.includes("echoes") &&
+          {enabled?.includes("echoes") &&
             (mine ? (
               <button type="button" onClick={() => show("forecast")}>
                 <Telescope />
@@ -369,6 +525,35 @@ function Player({
                 Forecast · {forecast.count}
               </span>
             ))}
+          {enabled?.includes("artifacts") && (
+            <>
+              {display && (
+                <button
+                  type="button"
+                  onClick={() => show({ kind: "inspect", id: display, owner: seat })}
+                >
+                  <Gem />
+                  Display · {c.cards[display].name}
+                </button>
+              )}
+              <button type="button" onClick={() => show({ kind: "museum", seat })}>
+                <Landmark />
+                Museum · {museum.count}
+              </button>
+            </>
+          )}
+          {enabled?.includes("figures") && (
+            <button type="button" onClick={() => show("decrees")}>
+              <Scale />
+              Decrees · {decrees}
+            </button>
+          )}
+          {revealedHand.length > 0 && (
+            <button type="button" onClick={() => show({ kind: "hand", seat })}>
+              <Eye />
+              Shared hand · {revealedHand.length}
+            </button>
+          )}
         </div>
       )}
       <div className="stacks">
@@ -384,7 +569,9 @@ function Player({
               data-color={color}
               aria-description={`${ids.length} cards · ${p.attrs.splay ?? "none"}`}
               aria-label={`${name} · ${c.cards[id].name}`}
-              onClick={() => show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay })}
+              onClick={() =>
+                show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay, owner: seat })
+              }
             >
               <Stack ids={ids} splay={p.attrs.splay} compact={compact} />
             </button>
@@ -416,17 +603,70 @@ function Details({
   const c = useCards();
   const { id, stack, splay } = panel;
   const [current, focus] = useState(id);
-  const index = game.legalActions.findIndex((a) => "card" in a && a.card === current);
-  const action = game.legalActions[index];
+  const { view: v, legalActions: actions } = game;
+  const owner = panel.owner ?? v.viewer;
+  const index = actions.findIndex(
+    (a) =>
+      "card" in a &&
+      a.card === current &&
+      !(a.type === "dogma" && (a.endorseJunkCard || a.auspice)) &&
+      (a.type !== "dogma" || (a.boardOwner ?? v.viewer) === owner),
+  );
+  const action = actions[index];
+  const auspiceIndex = actions.findIndex(
+    (a) =>
+      a.type === "dogma" &&
+      a.card === current &&
+      a.auspice &&
+      !a.endorseJunkCard &&
+      (a.boardOwner ?? v.viewer) === owner,
+  );
+  const isMuseum = pile(v, "museum", v.viewer).cards?.includes(current);
+  const isDisplay = owner === v.viewer && pile(v, "display", v.viewer).cards?.includes(current);
+  const sharedOwner = opponents(v).find((s) => pile(v, "hand", s).cards?.includes(current));
   const face = c.cards[current];
   const feature = face.featured;
   const dogma = action?.type === "dogma";
-  const ours = icons(game.view, game.view.viewer, c)[feature] ?? 0;
-  const rivals = opponents(game.view);
+  const boardAchieveIndex =
+    owner === v.viewer && id === current && stack
+      ? actions.findIndex((a) => a.type === "achieve" && a.fromBoardColor === face.color)
+      : -1;
+  const myIcons = icons(v, v.viewer, c);
+  const ours = feature ? (myIcons[feature] ?? 0) : 0;
+  const ourPersons = myIcons.person ?? 0;
+  const rivals = opponents(v);
+  const endorsements = actions.flatMap((a, i) =>
+    a.type === "dogma" &&
+    a.card === current &&
+    a.endorseCityColor &&
+    a.endorseJunkCard &&
+    (a.boardOwner ?? v.viewer) === owner
+      ? [
+          {
+            city: board(v, v.viewer, a.endorseCityColor).cards?.at(-1),
+            junk: a.endorseJunkCard,
+            index: i,
+          },
+        ]
+      : [],
+  );
+  const showcases = isDisplay
+    ? actions.flatMap((a, i) => (a.type === "showcase" ? [{ dogma: a.dogma, index: i }] : []))
+    : [];
+  const primaryLabel = dogma
+    ? owner !== v.viewer
+      ? `Activate ${nameOf(game, owner)}’s dogma`
+      : "Activate dogma"
+    : isMuseum
+      ? "Meld from Museum"
+      : sharedOwner
+        ? `Meld from ${nameOf(game, sharedOwner)}’s hand`
+        : "Meld card";
   return (
     <Modal title={stack ? `${promptName(face.color)} stack` : "Card details"} close={close}>
       <Face id={current} full exposed={id !== current ? c.visible[splay ?? "none"] : undefined} />
-      {dogma &&
+      {(dogma || showcases.some((a) => a.dogma)) &&
+        feature &&
         rivals.map((other) => {
           const theirs = icons(game.view, other, c)[feature] ?? 0;
           return (
@@ -441,8 +681,70 @@ function Details({
         })}
       {action && (
         <button className="gold" type="button" disabled={busy} onClick={() => send(index)}>
-          {dogma ? "Activate dogma" : "Meld card"}
+          {primaryLabel}
         </button>
+      )}
+      {auspiceIndex >= 0 && (
+        <>
+          <h3>Auspice dogma</h3>
+          {rivals.map((other) => {
+            const theirs = icons(v, other, c).person ?? 0;
+            return (
+              <p className="comparison" data-player={other} key={`auspice-${other}`}>
+                <SymbolIcon name="person" />
+                You {ourPersons} · {nameOf(game, other)} {theirs}{" "}
+                <span>
+                  {dogmaPreview(
+                    face.effects,
+                    ourPersons,
+                    theirs,
+                    nameOf(game, other),
+                    rivals.length > 1,
+                  )}
+                </span>
+              </p>
+            );
+          })}
+          <button type="button" className="gold" disabled={busy} onClick={() => send(auspiceIndex)}>
+            Activate with Auspice
+          </button>
+        </>
+      )}
+      {boardAchieveIndex >= 0 && (
+        <button type="button" className="gold" disabled={busy} onClick={() => send(boardAchieveIndex)}>
+          Claim as achievement
+        </button>
+      )}
+      {showcases.length > 0 && (
+        <>
+          <h3>Showcase</h3>
+          <p>Finish this free action before your normal actions.</p>
+          <div className="choices">
+            {[...showcases]
+              .sort((a, b) => Number(b.dogma) - Number(a.dogma))
+              .map(({ dogma, index }) => (
+                <button type="button" key={index} disabled={busy} onClick={() => send(index)}>
+                  {dogma ? "Showcase with dogma" : "Showcase without dogma"}
+                </button>
+              ))}
+          </div>
+        </>
+      )}
+      {endorsements.length > 0 && (
+        <>
+          <h3>Endorse dogma</h3>
+          <div className="choices">
+            {endorsements.map(({ city, junk, index }) => (
+              <button type="button" key={index} disabled={busy} onClick={() => send(index)}>
+                <img alt="" src={`/art/${junk}.webp`} />
+                <span>
+                  Endorse with {city ? c.cards[city].name : "City"}
+                  <small>Junk {c.cards[junk].name}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {stack && stack.length > 1 && (
         <>
@@ -475,11 +777,12 @@ function Details({
 
 function Decks({ v, draw }: { v: View; draw?: Action }) {
   const next = draw?.type === "draw" ? draw.age : Infinity;
-  const first = eras.find((a) => a >= next && supply(v, a));
+  const ages = supplyAges(v);
+  const first = ages.find((a) => a >= next && drawSupply(v, a));
   return (
     <section className="decks" aria-label="Supply">
       <span>Ages</span>
-      {eras.map((age) => {
+      {ages.map((age) => {
         const count = supply(v, age);
         return (
           <div
@@ -526,8 +829,12 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
   const [review, reviewGame] = useState(false);
   const hand = pile(v, "hand", v.viewer).cards ?? [];
   const draw = actions.find((a) => a.type === "draw");
-  const age = eras.find((age) => draw && age >= draw.age && supply(v, age));
+  const age = supplyAges(v).find((age) => draw && age >= draw.age && drawSupply(v, age));
+  const showcase = actions.some((a) => a.type === "showcase")
+    ? pile(v, "display", v.viewer).cards?.[0]
+    : undefined;
   const canClaim = actions.some((a) => a.type === "achieve");
+  const canDecree = actions.some((a) => a.type === "decree");
   const q = actions[0]?.type === "answer" ? actions[0].choice : null;
   const submit: Send = (index, selected) => {
     show(null);
@@ -665,7 +972,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                       {name(seat)}
                       <span data-stat="trophy">
                         <Trophy aria-hidden="true" />
-                        {v.store.eliminated?.includes(seat) ? "Out" : achievementCount(v, seat)}
+                        {v.store.eliminated?.includes(seat) ? "Out" : achievementCount(v, seat, c)}
                       </span>
                     </button>
                   ))}
@@ -736,6 +1043,16 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                       <Eye />
                       Your choice
                     </button>
+                  ) : showcase ? (
+                    <button
+                      type="button"
+                      className="gold"
+                      disabled={busy}
+                      onClick={() => show({ kind: "inspect", id: showcase, owner: v.viewer })}
+                    >
+                      <Gem />
+                      Showcase
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -744,7 +1061,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                       onClick={() => draw && submit(actions.indexOf(draw))}
                     >
                       <Plus />
-                      {bot ? botStatus : age ? `Draw · Age ${age}` : "End by draw"}
+                      {bot ? botStatus : age !== undefined ? `Draw · Age ${age}` : "End by draw"}
                     </button>
                   )}
                   <button
@@ -755,6 +1072,16 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                     <Trophy />
                     {canClaim ? "Claim achievement" : "Achievements"}
                   </button>
+                  {game.extensions?.includes("figures") && (
+                    <button
+                      type="button"
+                      className={canDecree ? "can-claim" : ""}
+                      onClick={() => show("decrees")}
+                    >
+                      <Scale />
+                      {canDecree ? "Issue Decree" : "Decrees"}
+                    </button>
+                  )}
                 </div>
               </div>
             </section>
@@ -764,6 +1091,11 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
       {panel === "achievements" && (
         <Modal title="Achievements" close={close}>
           <AchievementList game={game} busy={busy} send={submit} />
+        </Modal>
+      )}
+      {panel === "decrees" && (
+        <Modal title="Decrees" close={close}>
+          <DecreeList game={game} busy={busy} send={submit} />
         </Modal>
       )}
       {panel === "invites" && (
@@ -799,10 +1131,10 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
       {panel === "score" && (
         <Modal title="Your score pile" close={close}>
           <p>
-            {achievementCount(v, v.viewer)} achievements · {achievements(v, v.viewer).length} standard
+            {achievementCount(v, v.viewer, c)} achievements · {achievements(v, v.viewer).length} standard
             ages
           </p>
-          {game.extensions?.includes("echoes") && (
+          {game.extensions?.some((id) => id === "echoes" || id === "cities" || id === "figures") && (
             <p>
               {yourPoints(v, c)} total points including {bonusPoints(v, v.viewer, c)} from visible
               bonuses.
@@ -821,7 +1153,46 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           )}
         </Modal>
       )}
-      {panel && typeof panel === "object" && (
+      {typeof panel === "object" && panel?.kind === "museum" && (
+        <Modal
+          title={panel.seat === v.viewer ? "Your Museum" : `${name(panel.seat)}’s Museum`}
+          close={close}
+        >
+          <p>{v.store.museumSupply ?? 0} museum markers left.</p>
+          {pile(v, "museum", panel.seat).count ? (
+            <div className="gallery">
+              {pile(v, "museum", panel.seat).cards?.map((id) => (
+                <button key={id} type="button" onClick={() => show({ kind: "inspect", id })}>
+                  <Face id={id} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>This Museum is empty.</p>
+          )}
+        </Modal>
+      )}
+      {typeof panel === "object" && panel?.kind === "hand" && (
+        <Modal title={`${name(panel.seat)}’s hand`} close={close}>
+          <p>You can inspect and meld these cards during your first action.</p>
+          {pile(v, "hand", panel.seat).cards?.length ? (
+            <div className="gallery">
+              {pile(v, "hand", panel.seat).cards?.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => show({ kind: "inspect", id, owner: panel.seat })}
+                >
+                  <Face id={id} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>This hand is empty.</p>
+          )}
+        </Modal>
+      )}
+      {typeof panel === "object" && panel?.kind === "inspect" && (
         <Details game={game} panel={panel} close={close} busy={busy} send={submit} />
       )}
       {q && hidden !== game.streamSeq && (
@@ -840,7 +1211,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
             <Sparkles />
             <h3>{promptName(v.status.reason ?? "Game over")}</h3>
             <p>
-              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s)}`).join(" · ")}
+              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s, c)}`).join(" · ")}
             </p>
             <button type="button" className="gold" disabled={busy} onClick={start}>
               New Game

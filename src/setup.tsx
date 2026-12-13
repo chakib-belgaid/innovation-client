@@ -7,9 +7,12 @@ import { playerName, seatOrder, extensions, promptName, type Extension, type Gam
 import { Modal } from "./ui";
 import "./setup.css";
 
-const themes = {
+const themes: Record<Extension, { art: string; text: string }> = {
   unseen: { art: "unseen-mystery", text: "Hide secrets in your Safe and claim them as achievements." },
   echoes: { art: "echoes-history", text: "Forecast future cards and reuse exposed echo effects." },
+  cities: { art: "cities-fame", text: "Meld cities, gain achievements and endorse dogmas." },
+  artifacts: { art: "A077", text: "Dig up artifacts and showcase them to fill your Museum." },
+  figures: { art: "F001", text: "Recruit Figures with Karma powers, Auspice and Decrees." },
 };
 
 export function NewGame({
@@ -31,7 +34,8 @@ export function NewGame({
   const [name, setName] = useState(savedName);
   const saved = game && !game.view.status.finished;
   const [picked, select] = useState<Extension[]>(game?.extensions ?? []);
-  const enabled = extensions.filter((id) => picked.includes(id));
+  const offered = extensions.filter((id) => sets?.[id]?.total);
+  const enabled = offered.filter((id) => picked.includes(id) && sets[id].available);
   const count = enabled.reduce((n, id) => n + sets[id].available, sets?.base.available ?? 115);
   return (
     <Modal
@@ -39,6 +43,29 @@ export function NewGame({
       close={() => {
         if (!busy) close();
       }}
+      footer={
+        <footer className="setup-footer">
+          <div className="set-summary" role="status">
+            <span>
+              {enabled.length ? ["Base", ...enabled.map(promptName)].join(" + ") : "Base only"}
+            </span>
+            <span>{count} cards</span>
+          </div>
+          {saved && <p className="replace-note">Starting a new game will replace your saved match.</p>}
+          <button
+            type="button"
+            className="gold"
+            disabled={busy || (friends > 0 && !name.trim())}
+            onClick={() => {
+              if (friends) rememberName(name);
+              start(enabled, players, friends, name.trim());
+            }}
+          >
+            {saved ? <RotateCcw /> : <Play fill="currentColor" />}
+            {busy ? "Dealing…" : saved ? "Replace game" : "Start game"}
+          </button>
+        </footer>
+      }
     >
       <div className="game-setup">
         {maxPlayers > 2 && (
@@ -108,11 +135,11 @@ export function NewGame({
           <strong>Base game</strong>
           <small>Always included</small>
         </div>
-        {sets && (
+        {offered.length > 0 && (
           <>
             <h3>Choose extensions</h3>
             <div className="set-options">
-              {extensions.map((id) => {
+              {offered.map((id) => {
                 const { available, total } = sets[id];
                 const selected = enabled.includes(id);
                 return (
@@ -145,23 +172,6 @@ export function NewGame({
             </div>
           </>
         )}
-        <div className="set-summary" role="status">
-          <span>{enabled.length ? ["Base", ...enabled.map(promptName)].join(" + ") : "Base only"}</span>
-          <span>{count} cards</span>
-        </div>
-        {saved && <p className="replace-note">Starting a new game will replace your saved match.</p>}
-        <button
-          type="button"
-          className="gold"
-          disabled={busy || (friends > 0 && !name.trim())}
-          onClick={() => {
-            if (friends) rememberName(name);
-            start(enabled, players, friends, name.trim());
-          }}
-        >
-          {saved ? <RotateCcw /> : <Play fill="currentColor" />}
-          {busy ? "Dealing…" : saved ? "Replace game" : "Start game"}
-        </button>
       </div>
     </Modal>
   );
