@@ -293,8 +293,9 @@ function DecreeList({ game, send, busy }: { game: Game; send: Send; busy: boolea
   return (
     <>
       <p>
-        Junk your hand to issue an eligible Decree (three Figures of matching color or three different
-        Figures of the same age). Issuing an opponent’s Decree returns it to the supply instead.
+        Junk your hand to issue an eligible Decree (three Figures of different ages including one of the
+        Decree’s color, or via a Figure’s Karma). Issuing an opponent’s Decree returns it to the supply
+        instead.
       </p>
       <div className="decree-list">
         {decreeIds.map((id) => {
@@ -365,15 +366,16 @@ function Choice({
       </p>
       <div className="choices">
         {q.options.map((o) => {
+          const karmaMatch = o.id.match(/^([A-Z]\d{3})\.\d+\.(\w+)$/);
           const [prefix, suffix] = o.id.split(":");
-          const seat = seatOrder.find((s) => s === prefix);
+          const seat = seatOrder.find((s) => s === (karmaMatch ? karmaMatch[2] : prefix));
           const indexedScore = /^\d+$/.test(prefix) && suffix?.startsWith("age_");
           const name = seat
             ? nameOf(game, seat)
             : indexedScore
               ? `Card ${Number(prefix) + 1}`
               : promptName(prefix);
-          const id = suffix ?? prefix;
+          const id = karmaMatch ? karmaMatch[1] : (suffix ?? prefix);
           const c = Object.hasOwn(cards, id) ? cards[id] : null;
           const pos = chosen.indexOf(o.id);
           const label = c
@@ -392,10 +394,10 @@ function Choice({
               disabled={!o.enabled || busy}
               onClick={() => pick(updatedSelection(q, chosen, o.id))}
             >
-              {seat && !suffix && <Emblem seat={seat} />}
+              {seat && !suffix && !karmaMatch && <Emblem seat={seat} />}
               {c && <img src={`/art/${id}.webp`} alt="" />}
               <span>
-                {suffix && `${name} · `}
+                {(suffix || karmaMatch) && `${name} · `}
                 {label}
                 {c && (
                   <small>

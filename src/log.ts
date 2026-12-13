@@ -30,7 +30,7 @@ function fallback(text: string, id: number, c: Catalog, g: Game): Entry {
   const ref = text
     .slice(nameOf(g, seat).length)
     .match(
-      /^ (?:melded|activated|showcased) (.+?)(?: on .+?’s board)?(?: with (?:Endorse|Auspice)| and activated its dogma)?\.$/,
+      /^ (?:melded|activated|showcased) (.+?)(?: on (?:.+?’s|your) board)?(?: with (?:Endorse|Auspice)| and activated its dogma)?\.$/,
     )?.[1];
   const card = ref && Object.values(c.cards).find((card) => card.name === ref);
   return { id, seat, text, details: [], card: card ? card.id : undefined };
@@ -120,7 +120,7 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     entry.card = source?.id;
   } else if (entry.text.endsWith("drew a card.")) {
     const age = drawnAge(a, b);
-    if (age) entry.text = `${name} drew from Age ${age}.`;
+    if (age !== undefined) entry.text = `${name} drew from Age ${age}.`;
   }
   for (const s of b.seats) {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");

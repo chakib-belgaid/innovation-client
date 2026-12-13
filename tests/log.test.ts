@@ -32,6 +32,16 @@ test("the log reports an actual draw age without naming hidden cards", () => {
   expect(entry.card).toBeUndefined();
   expect(entry.details).toEqual([]);
 });
+test("the log reports Age 0 draws when Age 0 is introduced", () => {
+  const before = position();
+  before.view.store.age0Introduced = true;
+  before.view.piles.push({ zone: "figuresDeck", key: "0", count: 15, attrs: {} });
+  const after = structuredClone(before);
+  after.history.unshift("You drew a card.");
+  pile(after.view, "figuresDeck", undefined, "0").count--;
+  const entry = describeMove(before, after, catalog);
+  expect(entry.text).toBe("You drew from Age 0.");
+});
 test("a choice reports the visible effects, without repeating the dogma or leaking an answer", () => {
   const before = position();
   before.history.unshift("You activated Writing.");

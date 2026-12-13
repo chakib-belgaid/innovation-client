@@ -149,13 +149,13 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
   else if (claimed.length) cue("claim");
   else if (dogma) cue("dogma");
   else if (meld) cue("meld");
-  else if (draw) cue("draw");
+  else if (draw !== undefined) cue("draw");
   else if (newTurn) cue("turn");
 
   const log = document.querySelector(".recent");
   if (log) log.scrollTop = 0;
   if (reduced() || document.hidden) return;
-  const deck = draw ? document.querySelector(`[data-deck="${draw}"] strong`) : null;
+  const deck = draw !== undefined ? document.querySelector(`[data-deck="${draw}"] strong`) : null;
   if (deck) glint(deck);
   const focused = document.querySelector<HTMLElement>(".opponent")?.dataset.player;
   const botHand = document.querySelector<HTMLElement>(".opponent [data-stat=hand]");

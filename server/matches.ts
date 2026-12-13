@@ -244,7 +244,11 @@ export function matches(
     const rows = seatsOf.all(match.matchId);
     const players = Object.fromEntries(rows.map((row) => [row.seat, display(row, viewer)]));
     const history = (JSON.parse(match.history) as string[]).map((line) =>
-      line.replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref),
+      line
+        .replace(/@(you|bot2|bot3|bot)’s\b/g, (ref, seat: Seat) =>
+          seat === viewer ? "your" : `${players[seat]?.name ?? ref}’s`,
+        )
+        .replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref),
     );
     const game: Game = {
       ...snapshot,

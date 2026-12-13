@@ -412,11 +412,9 @@ export function dogmaPreview(
   multiple = false,
 ) {
   if (ours > theirs) {
-    return effects.some((e) => e.kind === "demand")
-      ? "Demands apply"
-      : multiple
-        ? "No share"
-        : "Only you";
+    if (effects.some((e) => e.kind === "demand")) return "Demands apply";
+    if (!effects.some((e) => e.kind === "non_demand" || e.kind === "echo")) return "No dogma effects";
+    return multiple ? "No share" : "Only you";
   }
   const shares = effects.some((e) => e.kind === "non_demand" || e.kind === "echo");
   if (effects.some((e) => e.kind === "compel"))
