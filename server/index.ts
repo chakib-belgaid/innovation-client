@@ -1,19 +1,15 @@
 import { mkdirSync } from "node:fs";
 import { resolve, join } from "node:path";
-import { specials } from "../src/model";
+import { loadRules } from "./rules";
 import { readCatalog } from "./catalog";
 import { matches, Problem } from "./matches";
 
 const root = resolve(process.env.INNOVATION_ROOT ?? "../innovation");
 const data = resolve(process.env.DATA_DIR ?? ".data");
 mkdirSync(data, { recursive: true, mode: 0o700 });
-const catalog = await readCatalog(root);
-const local = process.env.ENGINE_URL
-  ? null
-  : await (await import(join(root, "packages/server/src/cli.ts"))).startHttpServer({
-      port: 0,
-      dbPath: join(data, "engine.sqlite"),
-    });
+const rules = await loadRules(root);
+const catalog = await readCatalog(root, rules.plugins);
+const local = process.env.ENGINE_URL ? null : await rules.start(join(data, "engine.sqlite"));
 const games = matches(
   process.env.ENGINE_URL?.replace(/\/$/, "") ?? local.url,
   join(data, "sessions.sqlite"),
@@ -31,7 +27,7 @@ const assets = new Map<string, string>();
 assets.set("/", "index.html");
 for (const name of new Bun.Glob("*.{js,css,woff2,svg}").scanSync("dist"))
   assets.set(`/${name}`, `dist/${name}`);
-for (const id of [...Object.keys(catalog.cards), ...specials]) {
+for (const id of [...Object.keys(catalog.cards), ...Object.keys(catalog.special)]) {
   const key = catalog.cards[id] ? "cards" : "special";
   assets.set(`/art/${id}.webp`, join(root, "objects/art", key, `${id}.webp`));
 }
@@ -77,7 +73,17 @@ const server = Bun.serve({
         req.headers.get("content-type") !== "application/json"
       )
         return new Response(null, { status: 403 });
-      if (pathname === "/api/new") return reply(await games.start(key));
+      if (pathname === "/api/new") {
+        const body = await req.json().catch(() => null);
+        if (
+          !body ||
+          typeof body !== "object" ||
+          Array.isArray(body) ||
+          Object.keys(body).some((k) => k !== "extensions")
+        )
+          throw new Problem("Invalid game options.", 400);
+        return reply(await games.start(key, body.extensions));
+      }
       if (pathname === "/api/move") return reply(await games.move(key, await req.json()));
       return new Response(null, { status: 404 });
     } catch (error) {

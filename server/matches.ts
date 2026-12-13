@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import {
   type Action,
+  type Extension,
+  extensions,
   type Catalog,
   type Seat,
   type Play,
@@ -15,6 +17,7 @@ interface Session {
   you: string;
   bot: string;
   history: string;
+  extensions: string;
 }
 export class Problem extends Error {
   constructor(
@@ -43,11 +46,24 @@ function describe(action: Action, seat: Seat, catalog: Catalog) {
   }
 }
 
+export function selectExtensions(input: unknown): Extension[] {
+  if (
+    !Array.isArray(input) ||
+    new Set(input).size !== input.length ||
+    input.some((id) => !extensions.includes(id))
+  ) {
+    throw new Problem("Choose each available extension at most once.", 400);
+  }
+  return extensions.filter((id) => input.includes(id));
+}
+
 export function matches(url: string, dbPath: string, catalog: Catalog) {
   const db = new Database(dbPath, { create: true });
   db.run(
     "CREATE TABLE IF NOT EXISTS games (key TEXT PRIMARY KEY, matchId TEXT, you TEXT, bot TEXT, history TEXT)",
   );
+  if (!db.query("SELECT name FROM pragma_table_info('games') WHERE name='extensions'").get())
+    db.run("ALTER TABLE games ADD COLUMN extensions TEXT NOT NULL DEFAULT '[]'");
   const sessions = db.query<Session, [string]>("SELECT * FROM games WHERE key=?");
   const find = (key: string) => sessions.get(key);
   async function engine<T>(path: string, token?: string, body?: unknown): Promise<T> {
@@ -68,11 +84,16 @@ export function matches(url: string, dbPath: string, catalog: Catalog) {
       );
     return result as T;
   }
-  async function start(key: string) {
+  async function start(key: string, selection: unknown = []) {
+    const enabled = selectExtensions(selection);
     const { matchId, joinCodes } = await engine<{ matchId: string; joinCodes: Record<Seat, string> }>(
       "",
       undefined,
-      { seats: ["you", "bot"] },
+      {
+        seats: ["you", "bot"],
+        plugins: ["base", ...enabled],
+        ...(enabled.length > 1 ? { preset: "official" } : {}),
+      },
     );
     const join = async (seat: Seat) =>
       (
@@ -82,14 +103,18 @@ export function matches(url: string, dbPath: string, catalog: Catalog) {
       ).token;
     const you = await join("you"),
       bot = await join("bot");
-    db.run("INSERT OR REPLACE INTO games VALUES (?,?,?,?,?)", [key, matchId, you, bot, "[]"]);
-    return state(key);
+    const data = await engine<Snapshot>(`/${matchId}`, you);
+    db.run(
+      "INSERT OR REPLACE INTO games (key,matchId,you,bot,history,extensions) VALUES (?,?,?,?,?,?)",
+      [key, matchId, you, bot, "[]", JSON.stringify(enabled)],
+    );
+    return { ...data, history: [], extensions: enabled } as Game;
   }
   async function state(key: string): Promise<Game | null> {
     const session = find(key);
     if (!session) return null;
     const data = await engine<Snapshot>(`/${session.matchId}`, session.you);
-    return { ...data, history: JSON.parse(session.history) };
+    return { ...data, history: JSON.parse(session.history), extensions: JSON.parse(session.extensions) };
   }
   async function move(key: string, play: Play) {
     const session = find(key);
@@ -128,7 +153,9 @@ export function matches(url: string, dbPath: string, catalog: Catalog) {
       ]);
     }
     // Bot responses include its private cards. Re-project the match for the human every time.
-    return seat === "bot" ? state(key) : { ...result, history: human.history.slice(0, 100) };
+    return seat === "bot"
+      ? state(key)
+      : { ...result, history: human.history.slice(0, 100), extensions: human.extensions };
   }
   return { start, state, move, close: () => db.close() };
 }

@@ -1,3 +1,6 @@
+export const extensions = ["unseen", "echoes"] as const;
+export type Extension = (typeof extensions)[number];
+export type SetId = "base" | Extension;
 export type Seat = "you" | "bot";
 export const colors = ["red", "yellow", "green", "blue", "purple"] as const;
 export type Color = (typeof colors)[number];
@@ -5,16 +8,19 @@ export const specials = ["wonder", "empire", "universe", "world", "monument"] as
 export type Special = (typeof specials)[number];
 export const eras = Array.from({ length: 11 }, (_, i) => i + 1);
 export type Card = {
+  set: SetId;
   id: string;
   name: string;
   color: Color;
   value: number;
   featured: string;
-  slots: { slot: string; icon: string; motif?: string }[];
+  slots: { slot: string; icon: string; motif?: string; bonus_points?: number | null }[];
   effects: { kind: string; text: string }[];
 };
 export type Glyph = { silhouette: string; detail?: string };
 export type Catalog = {
+  sets: Record<SetId, { available: number; total: number }>;
+  special: Record<string, { set: SetId; name: string; description: string }>;
   cards: Record<string, Card>;
   glyphs: Record<string, Glyph>;
   motifs: Record<string, Glyph>;
@@ -39,7 +45,7 @@ export type Action =
   | { type: "draw"; age: number }
   | { type: "initial_meld" | "meld"; card: string }
   | { type: "dogma"; color: Color; card: string }
-  | { type: "achieve"; age: number; required: number }
+  | { type: "achieve"; age: number; fromSafeIndex?: number; required: number }
   | { type: "answer"; choice: Prompt };
 export type View = {
   matchId: string;
@@ -51,8 +57,8 @@ export type View = {
   store: {
     turn: { phase: "setup" | "playing"; active: number; actionsRemaining: number; turnNumber: number };
     target: number;
-    specials: Record<Seat, Special[]>;
-    specialPool: Special[];
+    specials: Record<Seat, string[]>;
+    specialPool: string[];
     meldCommitted: Record<Seat, boolean>;
   };
 };
@@ -63,7 +69,7 @@ export type Snapshot = {
   streamSeq: number;
   resolution: { resolutionId: string; choiceIndex: number } | null;
 };
-export type Game = Snapshot & { history: string[] };
+export type Game = Snapshot & { history: string[]; extensions?: Extension[] };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 
 export function pile(v: View, zone: string, seat?: Seat, key?: string): Pile {
