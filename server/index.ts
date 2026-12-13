@@ -14,7 +14,7 @@ const data = resolve(process.env.DATA_DIR ?? ".data");
 mkdirSync(data, { recursive: true, mode: 0o700 });
 const rules = await loadRules(root);
 const catalog = await readCatalog(root, rules.plugins);
-const externalEngine = process.env.ENGINE_URL?.replace(/\/$/, "");
+const externalEngine = process.env.ENGINE_URL?.trim().replace(/\/+$/, "") || null;
 const local = externalEngine ? null : await rules.start(join(data, "engine.sqlite"));
 const engineUrl = externalEngine ?? local?.url;
 if (!engineUrl) throw Error("No game engine URL available.");

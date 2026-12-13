@@ -4,7 +4,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readCatalog } from "../server/catalog";
-import { defaultPluginPack, loadRules, type Plugin, resolvePackageEntry } from "../server/rules";
+import {
+  defaultPluginPack,
+  importPackage,
+  loadRules,
+  type Plugin,
+  resolvePackageEntry,
+} from "../server/rules";
 
 function withTempDir<T>(fn: (dir: string) => Promise<T> | T): Promise<T> | T {
   const dir = mkdtempSync(join(tmpdir(), "innovation-web-loader-"));
@@ -94,6 +100,36 @@ test("resolvePackageEntry resolves package.json exports/main strictly and reject
       JSON.stringify({ name: "pkg-symlink", exports: { ".": "./dist/index.js" } }),
     );
     expect(() => resolvePackageEntry(pkgSymlink)).toThrow(/symlink escapes package root/);
+
+    const pkgNoManifest = join(dir, "pkg-no-manifest");
+    mkdirSync(pkgNoManifest, { recursive: true });
+    expect(() => resolvePackageEntry(pkgNoManifest)).toThrow(/missing package\.json/);
+
+    const pkgBadJson = join(dir, "pkg-bad-json");
+    mkdirSync(pkgBadJson, { recursive: true });
+    writeFileSync(join(pkgBadJson, "package.json"), "{not-json");
+    expect(() => resolvePackageEntry(pkgBadJson)).toThrow(/Invalid package\.json/);
+
+    const pkgArrayManifest = join(dir, "pkg-array-manifest");
+    mkdirSync(pkgArrayManifest, { recursive: true });
+    writeFileSync(join(pkgArrayManifest, "package.json"), "[]");
+    expect(() => resolvePackageEntry(pkgArrayManifest)).toThrow(/must be a JSON object/);
+
+    const pkgNullExports = join(dir, "pkg-null-exports");
+    mkdirSync(pkgNullExports, { recursive: true });
+    writeFileSync(
+      join(pkgNullExports, "package.json"),
+      JSON.stringify({ name: "pkg-null-exports", exports: null }),
+    );
+    expect(() => resolvePackageEntry(pkgNullExports)).toThrow(/must declare a "\." export/);
+
+    const pkgSubpathOnly = join(dir, "pkg-subpath-only");
+    mkdirSync(pkgSubpathOnly, { recursive: true });
+    writeFileSync(
+      join(pkgSubpathOnly, "package.json"),
+      JSON.stringify({ name: "pkg-subpath-only", exports: { "./tooling": "./dist/tooling.js" } }),
+    );
+    expect(() => resolvePackageEntry(pkgSubpathOnly)).toThrow(/must declare a "\." export/);
   });
 });
 
@@ -151,7 +187,7 @@ test("loadRules loads @innovation/server via package exports and registers plugi
     const running = await rules.start(":memory:");
     expect(running.url).toBe("http://127.0.0.1:49999");
 
-    const serverMod = await import(resolvePackageEntry(join(engineRoot, "packages/server")));
+    const serverMod = await importPackage<{ calls: unknown[] }>(join(engineRoot, "packages/server"));
     expect(serverMod.calls).toEqual([
       { fn: "loadPluginPack", specifier: packDir },
       { fn: "fromPack", count: 1, presets: ["official"] },
@@ -309,5 +345,18 @@ test("readCatalog uses @innovation/card-sdk exports (implementedCardsOf, SPLAY_V
       JSON.stringify({ resource_paths: { entries: {} }, hex_paths: { entries: {} } }),
     );
     await expect(readCatalog(badSdkRoot, [])).rejects.toThrow(/implementedCardsOf/);
+
+    const arraySplayRoot = join(dir, "array-splay-sdk");
+    mkdirSync(join(arraySplayRoot, "objects/design"), { recursive: true });
+    writeBuiltPackage(
+      join(arraySplayRoot, "packages/card-sdk"),
+      "export const SPLAY_VISIBLE = []; export function implementedCardsOf() { return []; }\n",
+    );
+    writeFileSync(join(arraySplayRoot, "objects/manifest.json"), JSON.stringify({ cards: {} }));
+    writeFileSync(
+      join(arraySplayRoot, "objects/design/frames-and-glyphs.json"),
+      JSON.stringify({ resource_paths: { entries: {} }, hex_paths: { entries: {} } }),
+    );
+    await expect(readCatalog(arraySplayRoot, [])).rejects.toThrow(/SPLAY_VISIBLE/);
   });
 });

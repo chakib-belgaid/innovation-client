@@ -33,7 +33,12 @@ export async function readCatalog(root: string, plugins: readonly Plugin[]): Pro
     Bun.file(join(root, "objects/design/frames-and-glyphs.json")).json(),
     importPackage<CardSdkModule>(join(root, "packages/card-sdk")),
   ]);
-  if (typeof sdk.implementedCardsOf !== "function" || !sdk.SPLAY_VISIBLE) {
+  if (
+    typeof sdk.implementedCardsOf !== "function" ||
+    typeof sdk.SPLAY_VISIBLE !== "object" ||
+    sdk.SPLAY_VISIBLE === null ||
+    Array.isArray(sdk.SPLAY_VISIBLE)
+  ) {
     throw Error("@innovation/card-sdk export is missing implementedCardsOf() or SPLAY_VISIBLE.");
   }
   const db = new Database(join(root, "objects/catalog.sqlite"), { readonly: true });
