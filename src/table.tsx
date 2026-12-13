@@ -51,6 +51,7 @@ import { Journal, Entries } from "./journal";
 import { Invites } from "./invite";
 import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
+import { Particles, ThemeToggle } from "./theme";
 
 type Send = (index: number, selected?: string[]) => void;
 type TableProps = {
@@ -533,6 +534,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
   const outcome = v.status.winners.length ? `${v.status.winners.map(name).join(" & ")} won` : "Draw";
   return (
     <main className="table">
+      <Particles table />
       <header className="toolbar">
         <button className="circle" type="button" aria-label="Main menu" title="Main menu" onClick={menu}>
           <House />
@@ -594,6 +596,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           >
             <BookOpen />
           </button>
+          <ThemeToggle />
           <Tools />
         </div>
       </header>

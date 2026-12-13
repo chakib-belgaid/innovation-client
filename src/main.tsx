@@ -9,8 +9,10 @@ import { type Entry, appendLog, catchUp, restoreLog } from "./log";
 import { useMoveEffects } from "./motion";
 import { NewGame } from "./setup";
 import { Table } from "./table";
+import { GameTheme } from "./theme";
 import "./theme.css";
 import "./table.css";
+import "./christmas.css";
 
 class Failure extends Error {
   constructor(
@@ -276,4 +278,9 @@ document.addEventListener(
   true,
 );
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root)
+  createRoot(root).render(
+    <GameTheme>
+      <App />
+    </GameTheme>,
+  );

@@ -13,10 +13,12 @@ import {
   VolumeX,
   Maximize,
   Minimize,
+  Snowflake,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Channel, cue, setVolume, volume } from "./sound";
 import { type Game, specials, promptName } from "./model";
+import { Particles, ThemePicker, useTheme } from "./theme";
 
 export function Modal({
   title,
@@ -56,7 +58,7 @@ export function Modal({
   );
 }
 
-export function Crest() {
+function Crest({ christmas }: { christmas: boolean }) {
   return (
     <svg
       className="crest"
@@ -86,13 +88,19 @@ export function Crest() {
           d="M0 -4Q0 0 5 0Q0 0 0 4Q0 0 -5 0Q0 0 0 -4"
         />
       ))}
-      <path
-        d="M0 -23C2 -7 5 -4 20 -1C5 1 3 5 0 21C-3 5 -5 1 -20 -1C-5 -4 -2 -7 0 -23Z"
-        fill="currentColor"
-        stroke="none"
-      />
-      <path d="M-14 -15L0 -7L14 -15L7 -1L14 13L0 6L-14 13L-7 -1Z" />
-      <path d="M0 -10 L3 -1 L0 8 L-3 -1Z" stroke="none" fill="#79502d" />
+      {christmas ? (
+        <Snowflake x="-22" y="-22" size="44" strokeWidth="1.2" />
+      ) : (
+        <>
+          <path
+            d="M0 -23C2 -7 5 -4 20 -1C5 1 3 5 0 21C-3 5 -5 1 -20 -1C-5 -4 -2 -7 0 -23Z"
+            fill="currentColor"
+            stroke="none"
+          />
+          <path d="M-14 -15L0 -7L14 -15L7 -1L14 13L0 6L-14 13L-7 -1Z" />
+          <path d="M0 -10 L3 -1 L0 8 L-3 -1Z" stroke="none" fill="#79502d" />
+        </>
+      )}
     </svg>
   );
 }
@@ -213,6 +221,7 @@ type MenuProps = {
   busy: boolean;
 };
 export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
+  const christmas = useTheme().theme === "christmas";
   const [scene, setScene] = useState(0);
   const saved = game && !game.view.status.finished;
   const name = specials[scene];
@@ -220,28 +229,16 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
   return (
     <main className="menu">
       <div
-        key={name}
-        className={`scene ${name}`}
-        style={{ backgroundImage: `url(/art/${name}.webp)` }}
+        className={christmas ? "scene village" : `scene ${name}`}
+        style={christmas ? undefined : { backgroundImage: `url(/art/${name}.webp)` }}
       />
       <div className="shade" />
-      <div className="fireflies" aria-hidden="true">
-        {Array.from({ length: 30 }, (_, i) => i + 1).map((i) => (
-          <i
-            key={i}
-            style={{
-              left: `${(i * 53) % 97}%`,
-              top: `${32 + ((i * 29) % 65)}%`,
-              animationDelay: `-${i * 1.35}s`,
-              animationDuration: `${7 + (i % 8)}s`,
-            }}
-          />
-        ))}
-      </div>
+      <Particles />
       <Frame />
+      <ThemePicker />
       <Tools />
       <section className="title-block">
-        <Crest />
+        <Crest christmas={christmas} />
         <h1>Innovation</h1>
         <div className="edition">
           <i />
@@ -294,22 +291,24 @@ export function Menu({ game, start, resume, guide, library, busy }: MenuProps) {
           </button>
         </nav>
       </section>
-      <div className="scenes">
-        <button aria-label="Previous illustration" type="button" onClick={() => next(-1)}>
-          <ChevronLeft />
-        </button>
-        <div>
-          <strong aria-live="polite">{promptName(name)}</strong>
-          <div className="dots">
-            {specials.map((s, i) => (
-              <i key={s} className={scene === i ? "lit" : ""} />
-            ))}
+      {!christmas && (
+        <div className="scenes">
+          <button aria-label="Previous illustration" type="button" onClick={() => next(-1)}>
+            <ChevronLeft />
+          </button>
+          <div>
+            <strong aria-live="polite">{promptName(name)}</strong>
+            <div className="dots">
+              {specials.map((s, i) => (
+                <i key={s} className={scene === i ? "lit" : ""} />
+              ))}
+            </div>
           </div>
+          <button aria-label="Next illustration" type="button" onClick={() => next(1)}>
+            <ChevronRight />
+          </button>
         </div>
-        <button aria-label="Next illustration" type="button" onClick={() => next(1)}>
-          <ChevronRight />
-        </button>
-      </div>
+      )}
     </main>
   );
 }
