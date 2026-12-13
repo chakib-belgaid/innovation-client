@@ -75,7 +75,12 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
 export function describeMove(before: Game, after: Game, c: Catalog): Entry {
   const a = before.view,
     b = after.view;
-  const actor = actingSeat(a);
+  // Opening cards are chosen in any order, so look for the seat that just committed.
+  const committed =
+    a.store.turn.phase === "setup"
+      ? a.seats.find((s) => !a.store.meldCommitted[s] && b.store.meldCommitted[s])
+      : undefined;
+  const actor = committed ?? actingSeat(a);
   const name = nameOf(after, actor);
   const entry = fallback(after.history[0] ?? `${name} played.`, after.streamSeq, c, after);
   entry.turn = a.store.turn.turnNumber;

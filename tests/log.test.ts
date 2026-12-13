@@ -93,3 +93,17 @@ test("a refresh that skipped moves rebuilds the log from the server instead of g
     animate: false,
   });
 });
+
+test("an opening card is credited to the player who chose it, even before the host", () => {
+  const before = position();
+  before.view.viewer = "bot";
+  before.view.store.turn.phase = "setup";
+  before.view.store.meldCommitted = { you: false, bot: false };
+  const after = structuredClone(before);
+  after.view.store.meldCommitted.bot = true;
+  after.history.unshift("You chose an opening card.");
+  expect(describeMove(before, after, catalog)).toMatchObject({
+    seat: "bot",
+    text: "You chose an opening card.",
+  });
+});
