@@ -23,6 +23,106 @@ export type Entry = {
   card?: string;
 };
 
+export type Segment = {
+  offset: number;
+  text: string;
+  card?: string;
+};
+
+const namesByCatalog = new WeakMap<Catalog, Map<string, string>>();
+function cardNames(c: Catalog) {
+  let map = namesByCatalog.get(c);
+  if (!map) {
+    map = new Map();
+    for (const card of Object.values(c.cards)) {
+      if (card?.id && card?.name) map.set(card.name, card.id);
+    }
+    namesByCatalog.set(c, map);
+  }
+  return map;
+}
+
+/** Splits an entry's headline around its public card mention without colliding with player names. */
+export function entryTextSegments(entry: Pick<Entry, "text" | "card">, c: Catalog): Segment[] {
+  const card = entry.card ? c.cards[entry.card] : undefined;
+  if (!card?.name) return [{ offset: 0, text: entry.text }];
+  const { text } = entry;
+  const verb = text.match(/ (?:melded|activated|showcased|opened with|responded to) /);
+  let idx = -1;
+  if (verb && verb.index !== undefined) {
+    const start = verb.index + verb[0].length;
+    if (text.startsWith(card.name, start)) idx = start;
+  }
+  if (idx < 0) {
+    const fallbackIdx = text.lastIndexOf(card.name);
+    if (fallbackIdx > 0) idx = fallbackIdx;
+  }
+  if (idx < 0) return [{ offset: 0, text }];
+  const out: Segment[] = [];
+  if (idx > 0) out.push({ offset: 0, text: text.slice(0, idx) });
+  out.push({ offset: idx, text: card.name, card: card.id });
+  const tail = idx + card.name.length;
+  if (tail < text.length) out.push({ offset: tail, text: text.slice(tail) });
+  return out;
+}
+
+/** Splits a detail note around public card mentions ("opened with <Card>." and "<Card> on top"). */
+export function detailSegments(detail: string, c: Catalog): Segment[] {
+  const byName = cardNames(c);
+  const openedAt = detail.indexOf(" opened with ");
+  if (openedAt >= 0 && detail.endsWith(".")) {
+    const start = openedAt + " opened with ".length;
+    const candidate = detail.slice(start, -1);
+    const id = byName.get(candidate);
+    if (id) {
+      return [
+        { offset: 0, text: detail.slice(0, start) },
+        { offset: start, text: candidate, card: id },
+        { offset: detail.length - 1, text: "." },
+      ];
+    }
+  }
+  const sep = detail.indexOf(" · ");
+  if (sep < 0 || !detail.includes(" on top")) return [{ offset: 0, text: detail }];
+  const out: Segment[] = [];
+  let cursor = 0;
+  let searchFrom = sep + 3;
+  while (searchFrom < detail.length) {
+    const onTop = detail.indexOf(" on top", searchFrom);
+    if (onTop < 0) break;
+    const after = onTop + " on top".length;
+    if (after < detail.length && !detail.startsWith(", ", after)) {
+      searchFrom = after;
+      continue;
+    }
+    const starts = [Math.max(sep + 3, cursor)];
+    let comma = detail.indexOf(", ", starts[0]);
+    while (comma >= 0 && comma < onTop) {
+      starts.push(comma + 2);
+      comma = detail.indexOf(", ", comma + 2);
+    }
+    let matchedStart = -1;
+    let matchedId: string | undefined;
+    for (const s of starts) {
+      const id = byName.get(detail.slice(s, onTop));
+      if (id) {
+        matchedStart = s;
+        matchedId = id;
+        break;
+      }
+    }
+    if (matchedId && matchedStart >= 0) {
+      if (matchedStart > cursor) out.push({ offset: cursor, text: detail.slice(cursor, matchedStart) });
+      out.push({ offset: matchedStart, text: detail.slice(matchedStart, onTop), card: matchedId });
+      cursor = onTop;
+    }
+    searchFrom = after;
+  }
+  if (!out.length) return [{ offset: 0, text: detail }];
+  if (cursor < detail.length) out.push({ offset: cursor, text: detail.slice(cursor) });
+  return out;
+}
+
 function fallback(text: string, id: number, c: Catalog, g: Game): Entry {
   // Longer names first, so "Mia Rose" is never read as "Mia".
   const seats = [...g.view.seats].sort((a, b) => nameOf(g, b).length - nameOf(g, a).length);

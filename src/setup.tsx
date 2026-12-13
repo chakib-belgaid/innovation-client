@@ -1,6 +1,6 @@
-import { Check, Layers, Play, RotateCcw } from "lucide-react";
+import { Check, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
-import { useCards } from "./cards";
+import { SetBadge, useCards } from "./cards";
 import { Emblem } from "./players";
 import { NameField, rememberName, savedName } from "./invite";
 import { playerName, seatOrder, extensions, promptName, type Extension, type Game } from "./model";
@@ -130,8 +130,8 @@ export function NewGame({
             )}
           </div>
         )}
-        <div className="base-line">
-          <Layers size={19} />
+        <div className="base-line" data-set="base">
+          <SetBadge set="base" pill iconOnly />
           <strong>Base game</strong>
           <small>Always included</small>
         </div>
@@ -146,6 +146,7 @@ export function NewGame({
                   <button
                     type="button"
                     className="set-choice"
+                    data-set={id}
                     key={id}
                     aria-label={promptName(id)}
                     aria-describedby={`about-${id}`}
@@ -158,7 +159,10 @@ export function NewGame({
                       <span className="set-check">
                         {selected && <Check size={17} strokeWidth={3} />}
                       </span>
-                      <strong>{promptName(id)}</strong>
+                      <span className="set-title-row">
+                        <SetBadge set={id} pill iconOnly />
+                        <strong>{promptName(id)}</strong>
+                      </span>
                     </span>
                     <span className="set-copy" id={`about-${id}`}>
                       <small>
