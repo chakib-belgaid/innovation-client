@@ -24,6 +24,9 @@ export function fakeEngine({ opening = false } = {}) {
   const failures = new Map<string, { status: number; code: string }>();
   const seatFailures = new Map<string, { status: number; code: string }>();
   const reads = new Map<string, number>();
+  let beforeResponse:
+    | ((info: { matchId: string; seat: Seat; kind: "read" | "command" }) => Promise<void> | void)
+    | null = null;
   const random = () => crypto.randomUUID().replaceAll("-", "");
   function snapshot(matchId: string, viewer: Seat): Snapshot {
     const m = matches.get(matchId) as Match;
@@ -152,6 +155,13 @@ export function fakeEngine({ opening = false } = {}) {
         match.version++;
         match.seq++;
       }
+      if (beforeResponse) {
+        await beforeResponse({
+          matchId: parts[1],
+          seat: auth.seat,
+          kind: parts[2] === "commands" ? "command" : "read",
+        });
+      }
       return Response.json(snapshot(parts[1], auth.seat));
     },
   });
@@ -174,6 +184,13 @@ export function fakeEngine({ opening = false } = {}) {
       }
     },
     getReads: (matchId: string) => reads.get(matchId) ?? 0,
+    setBeforeResponse: (
+      hook:
+        | ((info: { matchId: string; seat: Seat; kind: "read" | "command" }) => Promise<void> | void)
+        | null,
+    ) => {
+      beforeResponse = hook;
+    },
     stop: () => server.stop(true),
   };
 }

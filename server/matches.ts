@@ -381,16 +381,29 @@ export function matches(
           bonusPoints: bonusPoints(seatSnapshot.view, seat, catalog),
         };
       }
+      const latest = findMatch.get(current.matchId) ?? current;
+      const latestStats = parseStats(latest.stats);
+      const resolvedFinishedAt =
+        latest.finishedAt && latest.finishedAt > 0 ? latest.finishedAt : finishedAt;
       if (allSucceeded) {
-        const nextStats: StoredStats = { ...stats, scores, finalized: true };
+        const nextStats: StoredStats = {
+          ...latestStats,
+          scores: { ...latestStats.scores, ...scores },
+          finalized: true,
+        };
         db.run("UPDATE matches SET stats=?, finishedAt=COALESCE(finishedAt, ?) WHERE matchId=?", [
           JSON.stringify(nextStats),
-          finishedAt,
+          resolvedFinishedAt,
           current.matchId,
         ]);
-        return buildSummary(current, knownSnapshot.view.seats, nextStats, finishedAt);
+        return buildSummary(latest, knownSnapshot.view.seats, nextStats, resolvedFinishedAt);
       }
-      return buildSummary(current, knownSnapshot.view.seats, { ...stats, scores }, finishedAt);
+      return buildSummary(
+        latest,
+        knownSnapshot.view.seats,
+        { ...latestStats, scores: { ...latestStats.scores, ...scores } },
+        resolvedFinishedAt,
+      );
     })();
     finalizing.set(match.matchId, run);
     void run.finally(() => {
@@ -657,9 +670,10 @@ export function matches(
         ...command,
         commandId: crypto.randomUUID(),
       });
+      const fresh = findMatch.get(match.matchId) ?? match;
       const line = describe(action, snapshot.view, catalog);
-      const history = line ? [line, ...JSON.parse(match.history)] : JSON.parse(match.history);
-      const nextStats = incrementAction(parseStats(match.stats), seat, action);
+      const history = line ? [line, ...JSON.parse(fresh.history)] : JSON.parse(fresh.history);
+      const nextStats = incrementAction(parseStats(fresh.stats), seat, action);
       db.run("UPDATE matches SET history=?, moves=moves+1, stats=? WHERE matchId=?", [
         JSON.stringify(history),
         JSON.stringify(nextStats),

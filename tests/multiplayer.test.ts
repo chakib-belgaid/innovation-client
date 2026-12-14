@@ -400,3 +400,79 @@ test("legacy matches tables without startedAt, finishedAt or stats columns migra
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("concurrent state() racing with the finishing move preserves the final action count in summary and SQLite", async () => {
+  const scoredCatalog = {
+    cards: {
+      B025: {
+        id: "B025",
+        name: "Machinery",
+        set: "base",
+        color: "yellow",
+        value: 3,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+    },
+    sets: { base: { available: 115, total: 115 } },
+    special: {},
+    glyphs: {},
+    motifs: {},
+    visible: {},
+  } as unknown as Catalog;
+  const raceApi = matches(engine.url, ":memory:", scoredCatalog);
+  try {
+    const start = await raceApi.start("race-host", [], 2, 1, "Chakib");
+    const matchId = start.view.matchId;
+    await raceApi.join("race-guest", token(start, "bot"), "Mia");
+    engine.setScores(matchId, { you: ["B025"], bot: ["B025", "B025"] });
+
+    // Play 9 draws (you: 5, bot: 4). Next move by guest (bot) finishes the match (bot: 5).
+    for (let i = 0; i < 9; i++) {
+      const actor = i % 2 === 0 ? "race-host" : "race-guest";
+      const current = (await raceApi.state(actor)) as Game;
+      await raceApi.move(actor, play(current, 0));
+    }
+
+    const guestBefore = (await raceApi.state("race-guest")) as Game;
+    let releaseBotRead: (() => void) | undefined;
+    let botReadStarted: (() => void) | undefined;
+    const botReadEntered = new Promise<void>((resolve) => {
+      botReadStarted = resolve;
+    });
+    const botReadGate = new Promise<void>((resolve) => {
+      releaseBotRead = resolve;
+    });
+
+    let concurrentStatePromise: Promise<Game | null> | undefined;
+    engine.setBeforeResponse(async ({ matchId: id, seat, kind }) => {
+      if (id !== matchId) return;
+      if (kind === "command" && seat === "bot") {
+        // Engine just finished the match; before move() receives the response and updates SQLite,
+        // a concurrent state("race-host") enters finalizeSummary() with pre-move stats and pauses on bot read.
+        concurrentStatePromise = raceApi.state("race-host");
+        await botReadEntered;
+        // Let move() resume and write bot.draws = 5, then release finalizeSummary()'s bot read.
+        setTimeout(() => releaseBotRead?.(), 15);
+      } else if (kind === "read" && seat === "bot" && concurrentStatePromise) {
+        botReadStarted?.();
+        await botReadGate;
+      }
+    });
+
+    const moveResult = await raceApi.move("race-guest", play(guestBefore, 0));
+    const stateResult = (await concurrentStatePromise) as Game;
+    const afterReload = (await raceApi.state("race-host")) as Game;
+
+    expect(moveResult.summary?.seats.you?.actions.draws).toBe(5);
+    expect(moveResult.summary?.seats.bot?.actions.draws).toBe(5);
+    expect(moveResult.summary?.seats.you?.points).toBe(3);
+    expect(moveResult.summary?.seats.bot?.points).toBe(6);
+    expect(stateResult.summary?.seats.bot?.actions.draws).toBe(5);
+    expect(afterReload.summary?.seats.bot?.actions.draws).toBe(5);
+  } finally {
+    engine.setBeforeResponse(null);
+    raceApi.close();
+  }
+});
