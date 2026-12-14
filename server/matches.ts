@@ -287,6 +287,7 @@ export function matches(
     if (player.seat === "you") {
       const shared = seatsOf.all(player.matchId).some((s) => s.seat !== "you" && s.kind === "human");
       if (shared) db.run("UPDATE matches SET closed=1 WHERE matchId=?", [player.matchId]);
+      lastChoices.delete(player.matchId);
     } else {
       db.run("UPDATE seats SET kind='bot', owner=NULL WHERE matchId=? AND seat=? AND owner=?", [
         player.matchId,
@@ -354,6 +355,7 @@ export function matches(
       db.run("UPDATE matches SET closed=1 WHERE matchId=?", [matchId]);
       db.run("DELETE FROM players WHERE matchId=?", [matchId]);
     })();
+    lastChoices.delete(matchId);
     notify(matchId);
   }
 
@@ -506,7 +508,7 @@ export function matches(
         match.matchId,
       ]);
       const updated = findMatch.get(match.matchId) as MatchRow;
-      if (action.type === "answer") {
+      if (action.type === "answer" && !result.view.status.finished) {
         const { base } = parsePrompt(action.choice.prompt);
         const skipped = !selected?.length || (base === "echoes.foreseen_dogma" && selected[0] === "no");
         lastChoices.set(match.matchId, {

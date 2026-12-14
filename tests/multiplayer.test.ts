@@ -215,3 +215,78 @@ test("stale matches with RULESET_MISMATCH, MATCH_NOT_FOUND or UNAUTHORIZED retir
   engine.setFailure(host3.view.matchId, null);
   expect(await api.state("stale-host-3")).toBeNull();
 });
+
+test("lastChoice records skipped vs confirmed answers without option IDs and clears on non-answer moves", async () => {
+  let host = await api.start("choice-host", [], 2, 0);
+
+  // 1. Parley avoid-demand skipped ([]): skipped=true.
+  engine.setPending(host.view.matchId, {
+    seat: "you",
+    prompt: "base.parley_avoid_demand:B001",
+    options: ["B018"],
+    min: 0,
+    max: 1,
+  });
+  host = (await api.state("choice-host")) as Game;
+  host = await api.move("choice-host", {
+    matchId: host.view.matchId,
+    seq: host.streamSeq,
+    index: 0,
+    selected: [],
+  });
+  expect(host.lastChoice).toEqual({
+    moves: 1,
+    seat: "you",
+    prompt: "base.parley_avoid_demand:B001",
+    skipped: true,
+  });
+
+  // 2. Foreseen dogma declined ("no"): skipped=true.
+  engine.setPending(host.view.matchId, {
+    seat: "you",
+    prompt: "echoes.foreseen_dogma:E036",
+    options: ["yes", "no"],
+    min: 1,
+    max: 1,
+  });
+  host = (await api.state("choice-host")) as Game;
+  host = await api.move("choice-host", {
+    matchId: host.view.matchId,
+    seq: host.streamSeq,
+    index: 0,
+    selected: ["no"],
+  });
+  expect(host.lastChoice).toEqual({
+    moves: 2,
+    seat: "you",
+    prompt: "echoes.foreseen_dogma:E036",
+    skipped: true,
+  });
+
+  // 3. Parley share paid (["B018"]): skipped=false, and no card/option ID leaked.
+  engine.setPending(host.view.matchId, {
+    seat: "you",
+    prompt: "base.parley_share:B012",
+    options: ["B018"],
+    min: 0,
+    max: 1,
+  });
+  host = (await api.state("choice-host")) as Game;
+  host = await api.move("choice-host", {
+    matchId: host.view.matchId,
+    seq: host.streamSeq,
+    index: 0,
+    selected: ["B018"],
+  });
+  expect(host.lastChoice).toEqual({
+    moves: 3,
+    seat: "you",
+    prompt: "base.parley_share:B012",
+    skipped: false,
+  });
+  expect(JSON.stringify(host.lastChoice)).not.toContain("B018");
+
+  // 4. Subsequent non-answer move clears lastChoice.
+  host = await api.move("choice-host", play(host));
+  expect(host.lastChoice).toBeUndefined();
+});

@@ -50,13 +50,16 @@ export function entryTextSegments(entry: Pick<Entry, "text" | "card">, c: Catalo
   const card = entry.card ? c.cards[entry.card] : undefined;
   if (!card?.name) return [{ offset: 0, text: entry.text }];
   const { text } = entry;
-  const verb = text.match(
-    / (?:melded|activated|showcased|opened with|responded to|promoted|to share|to avoid|to activate|taking|did not share|skipped) /,
-  );
   let idx = -1;
-  if (verb && verb.index !== undefined) {
+  for (const verb of text.matchAll(
+    /(?: |\()(?:melded|activated|showcased|opened with|responded to|promoted|to share|to avoid|to activate|taking|did not share|skipped) /g,
+  )) {
+    if (verb.index === undefined) continue;
     const start = verb.index + verb[0].length;
-    if (text.startsWith(card.name, start)) idx = start;
+    if (text.startsWith(card.name, start)) {
+      idx = start;
+      break;
+    }
   }
   if (idx < 0) {
     const fallbackIdx = text.lastIndexOf(card.name);

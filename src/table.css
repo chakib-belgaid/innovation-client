@@ -1083,18 +1083,68 @@ dialog:has(.choices.card-choices > :nth-child(2)) {
   background: #1a213688;
 }
 .choice-context {
-  margin: 10px auto 14px;
-  max-width: 300px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--light, #e1bc7d) 55%, var(--line));
+  border-left: 4px solid var(--light, #e1bc7d);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--suit, #222034) 30%, #141928), #141928);
+  display: grid;
+  gap: 8px;
 }
-.choice-context > .full {
-  --edge: 36px;
+.choice-context-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.choice-context-head img {
+  width: 64px;
+  aspect-ratio: 1.75;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #ffdfa880;
+  flex: none;
+}
+.choice-context-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.choice-context-title {
+  font: 600 15px / 1.2 var(--serif);
+  color: #fff4d5;
+}
+.choice-context-effects {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: #30232a;
+  background: radial-gradient(ellipse at 42% 23%, #fff9e7, #f3e5c4);
+  font: 500 13.5px / 1.38 var(--serif);
+}
+.choice-context-effects p {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #30232a;
+}
+.choice-context-effects b {
+  color: #932f2d;
+}
+.choice-context-effects .symbol {
+  font-size: 1.15em;
+  margin-top: 1px;
 }
 .choice-actions {
   position: sticky;
   bottom: calc(var(--dialog-pb, 28px) * -1);
   margin: 16px calc(var(--dialog-px, 24px) * -1) calc(var(--dialog-pb, 28px) * -1);
   padding: 14px var(--dialog-px, 24px) calc(var(--dialog-pb, 28px) - 6px);
-  background: linear-gradient(180deg, #13182400, #131824f2 26%, #131824);
+  background: linear-gradient(180deg, #13182400, #131824 18%, #131824);
   z-index: 2;
 }
 .claims {

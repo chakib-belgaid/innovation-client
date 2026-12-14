@@ -455,8 +455,44 @@ function Choice({
       <h3>{heading}</h3>
       {copy?.note && <p>{copy.note}</p>}
       {contextCard && (
-        <div className="choice-context" data-card={contextCard.id}>
-          <Face id={contextCard.id} full />
+        <div
+          className={`choice-context ${contextCard.color}`}
+          data-card={contextCard.id}
+          data-set={contextCard.set}
+        >
+          <div className="choice-context-head">
+            <img src={`/art/${contextCard.id}.webp`} alt="" />
+            <div>
+              <strong className="choice-context-title">
+                {contextCard.name} · Age {contextCard.value}
+              </strong>
+              <SetBadge set={contextCard.set} pill />
+            </div>
+          </div>
+          <div className="choice-context-effects">
+            {contextCard.effects.map((e) => (
+              <p key={e.text}>
+                {e.kind === "echo" ? (
+                  <SymbolIcon name="echo" />
+                ) : contextCard.featured ? (
+                  <SymbolIcon name={contextCard.featured} />
+                ) : null}
+                <span>
+                  {e.kind === "demand" ? (
+                    <>
+                      <b>I demand</b> {e.text.replace(/^I demand\s*/i, "")}
+                    </>
+                  ) : e.kind === "echo" ? (
+                    <>
+                      <b>Echo</b> · {e.text}
+                    </>
+                  ) : (
+                    e.text
+                  )}
+                </span>
+              </p>
+            ))}
+          </div>
         </div>
       )}
       <p>
@@ -647,11 +683,15 @@ function Player({
           ) : points !== null ? (
             <span
               data-stat="score"
-              title={
-                bonus > 0
-                  ? `${name}’s score: ${points} points (${pilePts ?? 0} from ${score.count} scored card${score.count === 1 ? "" : "s"} + ${bonus} visible bonus)`
-                  : `${name}’s score: ${points} points (${score.count} scored card${score.count === 1 ? "" : "s"})`
-              }
+              title={(() => {
+                const karma = points - ((pilePts ?? 0) + bonus);
+                const parts = [
+                  `${pilePts ?? 0} from ${score.count} scored card${score.count === 1 ? "" : "s"}`,
+                ];
+                if (bonus > 0) parts.push(`+${bonus} visible bonus`);
+                if (karma !== 0) parts.push(`${karma > 0 ? `+${karma}` : `−${-karma}`} karma`);
+                return `${name}’s score: ${points} points (${parts.join(" ")})`;
+              })()}
             >
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
@@ -1469,6 +1509,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                 })
                 .map((s) => {
                   const pts = scorePoints(v, s, c);
+                  const b = bonusPoints(v, s, c);
                   const ach = achievementCount(v, s, c);
                   const won = v.status.winners.includes(s);
                   return (
@@ -1480,7 +1521,9 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                       <span className="result-metrics">
                         <span data-stat="score">
                           <Star fill="currentColor" strokeWidth={1.75} aria-hidden="true" />
-                          {pts !== null ? `${pts} pts` : `${pile(v, "score", s).count} scored`}
+                          {pts !== null
+                            ? `${pts} pts`
+                            : `${pile(v, "score", s).count} scored${b > 0 ? ` +${b}` : ""}`}
                         </span>
                         <span data-stat="trophy">
                           <Trophy aria-hidden="true" />

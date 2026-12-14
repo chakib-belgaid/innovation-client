@@ -313,7 +313,7 @@ for (const width of [1440, 390]) {
 
     const game = position();
     game.extensions = ["echoes"];
-    // Bot has 0 scored cards but 3+1+1 = 5 visible bonus points!
+    // Bot has 2 scored cards (8 + 9 = 17) plus 3+1+1 = 5 visible bonus points = 22 points!
     game.view.piles = game.view.piles.filter(
       (p) => !(p.zone === "score" && p.seat === "bot") && !(p.zone === "board" && p.seat === "bot"),
     );
@@ -476,6 +476,46 @@ for (const width of [1440, 390]) {
     await expect(parleyDialog.locator('.choice-context[data-card="B001"]')).toBeVisible();
     await page.screenshot({ path: `.data/parley-context-${width}.png`, fullPage: true });
     await parleyDialog.getByRole("button", { name: "Close" }).click();
+
+    // 1b. Foreseen dogma prompt with source card context (Toilet).
+    const toilet = (Object.values(catalog.cards) as { id: string; name: string }[]).find(
+      (card) => card.name === "Toilet",
+    );
+    if (!toilet) throw new Error("Expected Toilet in Echoes catalog");
+    const foreseen = structuredClone(game);
+    foreseen.view.pending = { own: true, seat: "you", prompt: `echoes.foreseen_dogma:${toilet.id}` };
+    foreseen.legalActions = [
+      {
+        type: "answer",
+        choice: {
+          prompt: `echoes.foreseen_dogma:${toilet.id}`,
+          min: 1,
+          max: 1,
+          ordered: false,
+          options: [
+            { id: "yes", enabled: true },
+            { id: "no", enabled: true },
+          ],
+        },
+      },
+    ];
+    await page.unroute("**/api/game");
+    await page.route("**/api/game", (route) => route.fulfill({ json: foreseen }));
+    await page.reload();
+    await page.evaluate(() => document.fonts.ready);
+    const foreseenDialog = page.getByRole("dialog", { name: /Foreseen dogma · Toilet/ });
+    await expect(foreseenDialog).toBeVisible();
+    await expect(foreseenDialog.locator(`.choice-context[data-card="${toilet.id}"]`)).toBeVisible();
+    const actionsBox = await foreseenDialog.locator(".choice-actions").boundingBox();
+    const yesBox = await foreseenDialog.getByRole("button", { name: "Yes" }).boundingBox();
+    const noBox = await foreseenDialog.getByRole("button", { name: "No" }).boundingBox();
+    expect(actionsBox && yesBox && noBox).toBeTruthy();
+    if (actionsBox && yesBox && noBox) {
+      expect(yesBox.y + yesBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
+      expect(noBox.y + noBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
+    }
+    await page.screenshot({ path: `.data/foreseen-context-${width}.png`, fullPage: true });
+    await foreseenDialog.getByRole("button", { name: "Close" }).click();
 
     // 2. Verify horizontal scroll affordance on splayed board stacks and clicking scrolls right.
     const scrollRight = page.getByRole("button", { name: "Scroll You board right" });

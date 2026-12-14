@@ -38,7 +38,11 @@ export function GameTheme({ children }: { children: ReactNode }) {
   useLayoutEffect(() => setMusicTheme(theme), [theme]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "theme") {
+      if (event.storageArea && event.storageArea !== localStorage) return;
+      if (event.key === null) {
+        setTheme("classic");
+        setAmbient(true);
+      } else if (event.key === "theme") {
         setTheme(event.newValue === "christmas" ? "christmas" : "classic");
       } else if (event.key === "motion") {
         setAmbient(event.newValue !== "paused");
