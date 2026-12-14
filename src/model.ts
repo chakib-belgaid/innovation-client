@@ -185,6 +185,28 @@ export type Game = Snapshot & {
   spectator?: true;
   /** The link that lets anyone watch this table, sent only to the host. */
   watchLink?: string;
+  /**
+   * Seen from the admin dashboard, which watches like a spectator. In a bots-only game it shows
+   * every hand. A closed table was left before it ended.
+   */
+  admin?: { allHands: boolean; closed?: true };
+};
+/** One table in the admin dashboard. */
+export type AdminTable = {
+  matchId: string;
+  /** Closed tables were left before the game ended. */
+  status: "live" | "finished" | "closed";
+  players: ({ seat: Seat } & Player)[];
+  extensions: Extension[];
+  rules?: GameRules;
+  moves: number;
+  startedAt: number;
+  lastMoveAt: number | null;
+  finishedAt: number | null;
+  winners?: Seat[];
+  reason?: string | null;
+  botsOnly: boolean;
+  watchers: number;
 };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 /** A finished game to watch back: the opening, then the position after each action. */

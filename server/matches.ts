@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
+import { timingSafeEqual } from "node:crypto";
 import {
   type Action,
+  type AdminTable,
   type ChoiceOutcome,
   type Extension,
   extensions,
@@ -10,6 +12,7 @@ import {
   type Game,
   type GameRules,
   type MatchSummary,
+  type Pile,
   type Player,
   type Replay,
   type SeatActionCounts,
@@ -41,6 +44,10 @@ interface MatchRow {
   rules: string;
   /** Token of the link that lets anyone watch this table without a seat. */
   watch: string | null;
+  /** When the last move was made. */
+  lastMoveAt: number | null;
+  /** The winners and the reason the game ended, as JSON, once it is over. */
+  outcome: string | null;
 }
 type StoredSeatScore = {
   points: number;
@@ -350,7 +357,7 @@ export function matches(
   url: string,
   dbPath: string,
   catalog: Catalog,
-  options: { publicUrl?: string } = {},
+  options: { publicUrl?: string; adminToken?: string } = {},
 ) {
   const db = new Database(dbPath, { create: true });
   const table = (name: string) =>
@@ -370,6 +377,10 @@ export function matches(
   db.run("CREATE UNIQUE INDEX IF NOT EXISTS matches_watch ON matches (watch)");
   // Spectators watch one table without a seat. A browser either plays at a table or watches one.
   db.run("CREATE TABLE IF NOT EXISTS watchers (key TEXT PRIMARY KEY, matchId TEXT NOT NULL)");
+  if (!hasMatchCol("lastMoveAt")) db.run("ALTER TABLE matches ADD COLUMN lastMoveAt INTEGER");
+  if (!hasMatchCol("outcome")) db.run("ALTER TABLE matches ADD COLUMN outcome TEXT");
+  // Browsers signed in as admin, with the hash of the token they used: a new token signs them out.
+  db.run("CREATE TABLE IF NOT EXISTS admins (key TEXT PRIMARY KEY, token TEXT NOT NULL)");
   if (!hasMatchCol("stats")) {
     db.run("ALTER TABLE matches ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
     const existing = db
@@ -443,7 +454,9 @@ export function matches(
   }
   function watch(key: string, listener: () => void) {
     const matchId = findPlayer.get(key)?.matchId ?? findWatcher.get(key)?.matchId;
-    if (!matchId) return () => {};
+    return matchId ? listen(matchId, listener) : () => {};
+  }
+  function listen(matchId: string, listener: () => void) {
     const set = listeners.get(matchId) ?? new Set();
     listeners.set(matchId, set.add(listener));
     return () => {
@@ -495,6 +508,11 @@ export function matches(
     const inflight = finalizing.get(match.matchId);
     if (inflight) return inflight;
     const run = (async () => {
+      const { winners, reason } = knownSnapshot.view.status;
+      db.run("UPDATE matches SET outcome=? WHERE matchId=? AND outcome IS NULL", [
+        JSON.stringify({ winners, reason }),
+        match.matchId,
+      ]);
       const current = findMatch.get(match.matchId) ?? match;
       const rawStats = parseStats(current.stats);
       const stats = ensureActionCounts(rawStats, current.history);
@@ -899,6 +917,65 @@ export function matches(
     return loaded;
   }
 
+  /**
+   * Plays one of `seat`'s legal actions in `snapshot`, its own view, and records it. Moves on a
+   * match must run inside serial().
+   */
+  async function commit(
+    match: MatchRow,
+    seat: Seat,
+    snapshot: Snapshot,
+    index: number | undefined,
+    selected?: string[],
+  ) {
+    const token = JSON.parse(match.tokens)[seat];
+    const action = Number.isInteger(index) ? snapshot.legalActions[index as number] : null;
+    if (!token || !action) throw new Problem("This action is unavailable.");
+    const command =
+      action.type === "answer"
+        ? { ...snapshot.resolution, selected }
+        : { expectedVersion: snapshot.version, action };
+    const result = await engine<Snapshot>(`/${match.matchId}/commands`, token, {
+      ...command,
+      commandId: crypto.randomUUID(),
+    });
+    const fresh = findMatch.get(match.matchId) ?? match;
+    const prevHistory = parseHistory(fresh.history);
+    const line = describe(action, snapshot.view, catalog);
+    const history = line ? [line, ...prevHistory] : prevHistory;
+    const nextStats = incrementAction(
+      ensureActionCounts(parseStats(fresh.stats), prevHistory),
+      seat,
+      action,
+    );
+    db.run("UPDATE matches SET history=?, moves=moves+1, stats=?, lastMoveAt=? WHERE matchId=?", [
+      JSON.stringify(history),
+      JSON.stringify(nextStats),
+      Date.now(),
+      match.matchId,
+    ]);
+    let updated = findMatch.get(match.matchId) as MatchRow;
+    if (action.type === "answer" && !result.view.status.finished) {
+      const { base } = parsePrompt(action.choice.prompt);
+      const skipped = !selected?.length || (base === "echoes.foreseen_dogma" && selected[0] === "no");
+      lastChoices.set(match.matchId, {
+        moves: updated.moves,
+        seat,
+        prompt: action.choice.prompt,
+        skipped,
+      });
+    } else {
+      lastChoices.delete(match.matchId);
+    }
+    let summary: MatchSummary | undefined;
+    if (result.view.status.finished) {
+      summary = await finalizeSummary(updated, seat, result);
+      updated = findMatch.get(match.matchId) as MatchRow;
+    }
+    notify(match.matchId);
+    return { result, updated, summary };
+  }
+
   async function move(key: string, play: Play) {
     const player = findPlayer.get(key);
     if (!player && findWatcher.get(key)) throw new Problem("Spectators watch without playing.", 403);
@@ -926,49 +1003,7 @@ export function matches(
       if (!token) throw new Problem("This seat is unavailable.");
       const snapshot = automated ? await engine<Snapshot>(`/${match.matchId}`, token) : human;
       const { index, selected } = automated ? choose(snapshot, catalog) : play;
-      const action = Number.isInteger(index) ? snapshot.legalActions[index] : null;
-      if (!action) throw new Problem("This action is unavailable.");
-      const command =
-        action.type === "answer"
-          ? { ...snapshot.resolution, selected }
-          : { expectedVersion: snapshot.version, action };
-      const result = await engine<Snapshot>(`/${match.matchId}/commands`, token, {
-        ...command,
-        commandId: crypto.randomUUID(),
-      });
-      const fresh = findMatch.get(match.matchId) ?? match;
-      const prevHistory = parseHistory(fresh.history);
-      const line = describe(action, snapshot.view, catalog);
-      const history = line ? [line, ...prevHistory] : prevHistory;
-      const nextStats = incrementAction(
-        ensureActionCounts(parseStats(fresh.stats), prevHistory),
-        seat,
-        action,
-      );
-      db.run("UPDATE matches SET history=?, moves=moves+1, stats=? WHERE matchId=?", [
-        JSON.stringify(history),
-        JSON.stringify(nextStats),
-        match.matchId,
-      ]);
-      let updated = findMatch.get(match.matchId) as MatchRow;
-      if (action.type === "answer" && !result.view.status.finished) {
-        const { base } = parsePrompt(action.choice.prompt);
-        const skipped = !selected?.length || (base === "echoes.foreseen_dogma" && selected[0] === "no");
-        lastChoices.set(match.matchId, {
-          moves: updated.moves,
-          seat,
-          prompt: action.choice.prompt,
-          skipped,
-        });
-      } else {
-        lastChoices.delete(match.matchId);
-      }
-      let summary: MatchSummary | undefined;
-      if (result.view.status.finished) {
-        summary = await finalizeSummary(updated, seat, result);
-        updated = findMatch.get(match.matchId) as MatchRow;
-      }
-      notify(match.matchId);
+      const { result, updated, summary } = await commit(match, seat, snapshot, index, selected);
       // Bot responses include its private cards. Re-project the match for this player every time.
       return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated, summary);
     });
@@ -1001,9 +1036,153 @@ export function matches(
     };
   }
 
+  // Admin: every table on this server. Only browsers signed in with ADMIN_TOKEN reach it.
+  const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+  const adminHash = options.adminToken ? sha256(options.adminToken) : null;
+  const findAdmin = db.query<{ token: string }, [string]>("SELECT token FROM admins WHERE key=?");
+  const recentTables = db.query<MatchRow, []>(
+    "SELECT * FROM matches ORDER BY startedAt DESC, rowid DESC LIMIT 200",
+  );
+  const sameHash = (a: string, b: string) =>
+    timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+  function signedIn(key: string) {
+    const row = adminHash ? findAdmin.get(key) : null;
+    return !!row && !!adminHash && sameHash(row.token, adminHash);
+  }
+  function requireAdmin(key: string) {
+    if (!adminHash) throw new Problem("Admin mode is off on this server.", 404);
+    if (!signedIn(key)) throw new Problem("Sign in as admin first.", 401);
+  }
+  const botsOnly = (matchId: string) => {
+    const rows = seatsOf.all(matchId);
+    return rows.length > 0 && rows.every((row) => row.kind === "bot");
+  };
+  /** One view of the table with every seat's private piles, from each seat's own projection. */
+  function everyHand(snapshots: Snapshot[]): Pile[] {
+    const id = (p: Pile) => `${p.zone}|${p.seat ?? ""}|${p.key ?? ""}`;
+    const piles = new Map<string, Pile>();
+    for (const { view } of snapshots)
+      for (const pile of view.piles) {
+        const known = piles.get(id(pile));
+        if (!known || (!known.cards && pile.cards)) piles.set(id(pile), pile);
+      }
+    return [...piles.values()];
+  }
+  /**
+   * The table as the admin sees it. In a bots-only game that is every hand. A table where people
+   * play shows only public cards, as it does to spectators.
+   */
+  async function inspect(matchId: string): Promise<Game> {
+    let match = findMatch.get(matchId);
+    if (!match) throw new Problem("There is no table with this id.", 404);
+    const allHands = botsOnly(matchId);
+    const tokens = JSON.parse(match.tokens) as Partial<Record<Seat, string>>;
+    try {
+      // Moves wait while the seats are read, so every view shows the same position.
+      const [snapshot, known] = await serial(matchId, async (): Promise<[Snapshot, Snapshot?]> => {
+        if (!allHands) return [await engine<Snapshot>(`/${matchId}/public`, tokens.you)];
+        const host = await engine<Snapshot>(`/${matchId}`, tokens.you);
+        const others = await Promise.all(
+          host.view.seats
+            .filter((seat) => seat !== "you")
+            .map((seat) => engine<Snapshot>(`/${matchId}`, tokens[seat])),
+        );
+        return [{ ...host, view: { ...host.view, piles: everyHand([host, ...others]) } }, host];
+      });
+      let summary: MatchSummary | undefined;
+      if (snapshot.view.status.finished) {
+        // Final scores are revealed to everyone at the end, so the summary uses the host's seat.
+        const host = known ?? (await engine<Snapshot>(`/${matchId}`, tokens.you));
+        summary = await finalizeSummary(match, "you", host);
+        match = findMatch.get(matchId) ?? match;
+      }
+      return {
+        ...decorate(snapshot, null, match, summary),
+        admin: { allHands, ...(match.closed ? { closed: true as const } : {}) },
+      };
+    } catch (err) {
+      if (isStaleEngineError(err)) throw new Problem("The engine no longer has this table.", 410);
+      throw err;
+    }
+  }
+  const admin = {
+    status: (key: string) => ({ enabled: !!adminHash, signedIn: signedIn(key) }),
+    check: requireAdmin,
+    signIn(key: string, token: unknown) {
+      if (!adminHash) throw new Problem("Admin mode is off on this server.", 404);
+      if (typeof token !== "string" || !token || !sameHash(sha256(token), adminHash))
+        throw new Problem("That admin token is not right.", 403);
+      db.run("INSERT OR REPLACE INTO admins (key, token) VALUES (?, ?)", [key, adminHash]);
+      return admin.status(key);
+    },
+    signOut(key: string) {
+      db.run("DELETE FROM admins WHERE key=?", [key]);
+      return admin.status(key);
+    },
+    tables(key: string): { tables: AdminTable[] } {
+      requireAdmin(key);
+      return {
+        tables: recentTables.all().map((match) => {
+          const rows = seatsOf.all(match.matchId);
+          const outcome = match.outcome
+            ? (JSON.parse(match.outcome) as Pick<AdminTable, "winners" | "reason">)
+            : {};
+          const rules = parseRules(match.rules);
+          return {
+            matchId: match.matchId,
+            status: match.finishedAt ? "finished" : match.closed ? "closed" : "live",
+            players: seatOrder.flatMap((seat) => {
+              const row = rows.find((r) => r.seat === seat);
+              return row ? [{ seat, ...display(row, null) }] : [];
+            }),
+            extensions: JSON.parse(match.extensions),
+            ...(Object.keys(rules).length ? { rules } : {}),
+            moves: match.moves,
+            startedAt: match.startedAt,
+            lastMoveAt: match.lastMoveAt,
+            finishedAt: match.finishedAt,
+            ...outcome,
+            botsOnly: rows.length > 0 && rows.every((row) => row.kind === "bot"),
+            watchers: watcherCount.get(match.matchId)?.n ?? 0,
+          };
+        }),
+      };
+    },
+    async table(key: string, matchId: unknown) {
+      requireAdmin(key);
+      if (typeof matchId !== "string") throw new Problem("Choose a table.", 400);
+      return inspect(matchId);
+    },
+    /** Plays the next bot move in a bots-only game, as the host's browser would. */
+    async advance(key: string, matchId: unknown, moves: unknown) {
+      requireAdmin(key);
+      if (typeof matchId !== "string") throw new Problem("Choose a table.", 400);
+      await serial(matchId, async () => {
+        const match = findMatch.get(matchId);
+        if (!match || match.closed) throw new Problem("This table is closed.", 410);
+        if (!botsOnly(matchId)) throw new Problem("Only bots-only games can be run from here.", 403);
+        if (match.moves !== moves) throw new Problem("The table has changed.", 409);
+        const tokens = JSON.parse(match.tokens) as Partial<Record<Seat, string>>;
+        const host = await engine<Snapshot>(`/${matchId}`, tokens.you);
+        if (host.view.status.finished) throw new Problem("This game is over.", 409);
+        const seat = actingSeat(host.view);
+        const snapshot = seat === "you" ? host : await engine<Snapshot>(`/${matchId}`, tokens[seat]);
+        const { index, selected } = choose(snapshot, catalog);
+        await commit(match, seat, snapshot, index, selected);
+      });
+      return inspect(matchId);
+    },
+    /** Tells an admin's browser when a table changes. */
+    listen(key: string, matchId: string, listener: () => void) {
+      requireAdmin(key);
+      return listen(matchId, listener);
+    },
+  };
+
   return {
     start,
     state,
+    admin,
     join,
     fill,
     move,
