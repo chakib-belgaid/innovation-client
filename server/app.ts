@@ -62,7 +62,18 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
       if (pathname === "/api/replay" && req.method === "GET") return reply(await games.replay(key));
       if (pathname === "/api/events" && req.method === "GET") {
         server.timeout(req, 0);
-        return events(req, key);
+        return events(req, (listener) => games.watch(key, listener));
+      }
+      if (pathname === "/api/admin" && req.method === "GET") return reply(games.admin.status(key));
+      if (pathname === "/api/admin/tables" && req.method === "GET")
+        return reply(games.admin.tables(key));
+      const table = new URL(req.url).searchParams.get("match") ?? "";
+      if (pathname === "/api/admin/table" && req.method === "GET")
+        return reply(await games.admin.table(key, table));
+      if (pathname === "/api/admin/events" && req.method === "GET") {
+        games.admin.check(key);
+        server.timeout(req, 0);
+        return events(req, (listener) => games.admin.listen(key, table, listener));
       }
       const sender = req.headers.get("origin");
       if (
@@ -107,6 +118,13 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
         return reply(await games.fill(key, body?.seat));
       }
       if (pathname === "/api/move") return reply(await games.move(key, await req.json()));
+      if (pathname.startsWith("/api/admin/")) {
+        const body = await req.json().catch(() => null);
+        if (pathname === "/api/admin/sign-in") return reply(games.admin.signIn(key, body?.token));
+        if (pathname === "/api/admin/sign-out") return reply(games.admin.signOut(key));
+        if (pathname === "/api/admin/advance")
+          return reply(await games.admin.advance(key, body?.matchId, body?.moves));
+      }
       return new Response(null, { status: 404 });
     } catch (error) {
       if (error instanceof Problem) return reply({ message: error.message }, error.status);
@@ -119,7 +137,7 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
   };
 
   /** Tells a browser that its table changed. It then fetches its own view, so nothing private is pushed. */
-  function events(req: Request, key: string) {
+  function events(req: Request, subscribe: (listener: () => void) => () => void) {
     let stop = () => {};
     const body = new ReadableStream<Uint8Array>({
       start(stream) {
@@ -130,7 +148,7 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
             stop();
           }
         };
-        const unwatch = games.watch(key, () => send("data: change\n\n"));
+        const unwatch = subscribe(() => send("data: change\n\n"));
         const ping = setInterval(() => send(": ping\n\n"), 20000);
         stop = () => {
           clearInterval(ping);

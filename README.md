@@ -93,6 +93,21 @@ By default the server only binds to `127.0.0.1`. To let friends connect:
 
 The server accepts requests only for `localhost`, `127.0.0.1`, or the configured `PUBLIC_URL` host. Anyone who can reach that address can start games on your engine, so share it only with people you trust. **Copy link** requires HTTPS or `localhost`; over plain LAN HTTP, select and copy the invite URL directly.
 
+### Admin Dashboard
+
+Start the server with `ADMIN_TOKEN` set, open `/#admin`, and sign in with that token:
+
+```bash
+ADMIN_TOKEN=$(openssl rand -hex 24) bun run start
+```
+
+The dashboard lists every table on this server, newest first: whether it is live, finished or closed, its players, sets, moves, and when it started and last moved. **Watch** opens a table live:
+
+- **Bots-only games** show every hand. The dashboard can run their bots (play, pause, fast), so a game keeps going after its host closes the tab.
+- **Games with people** show only public cards, as spectators see them, and cannot be run from here.
+
+Each browser signs in once. Changing `ADMIN_TOKEN` signs every browser out.
+
 ## Configuration
 
 | Variable              | Default                                            | Description                                                                                                 |
@@ -104,6 +119,7 @@ The server accepts requests only for `localhost`, `127.0.0.1`, or the configured
 | `HOST`                | `127.0.0.1`                                        | Bind address (`0.0.0.0` to accept LAN connections)                                                          |
 | `PUBLIC_URL`          | Unset                                              | External origin used for invite links and Host-header allowlisting                                          |
 | `DATA_DIR`            | `.data`                                            | Directory for local SQLite session and embedded engine databases (keep private)                             |
+| `ADMIN_TOKEN`         | Unset                                              | Turns on the admin dashboard at `/#admin`. Use a long random secret (at least 16 characters)                |
 | `DATABASE_URL`        | Unset                                              | Optional PostgreSQL URL (or `POSTGRES_HOST`) to snapshot SQLite across restarts and record finished replays |
 | `PERSIST_DEBOUNCE_MS` | `5000`                                             | Debounce interval in ms between PostgreSQL SQLite snapshot uploads                                          |
 | `COOKIE_NAME`         | `innovation_<PORT>`                                | Optional override for the HTTP session cookie name                                                          |

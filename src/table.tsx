@@ -674,9 +674,12 @@ function Player({
   show,
   compact,
   active,
+  allHands,
 }: {
   name: string;
   compact: boolean;
+  /** The admin sees this hand because bots play every seat, not because it was shared. */
+  allHands?: boolean;
   enabled?: Extension[];
   active?: boolean;
   v: View;
@@ -878,7 +881,7 @@ function Player({
           {revealedHand.length > 0 && (
             <button type="button" onClick={() => show({ kind: "hand", seat })}>
               <Eye />
-              Shared hand · {revealedHand.length}
+              {allHands ? "Hand" : "Shared hand"} · {revealedHand.length}
             </button>
           )}
         </div>
@@ -1256,7 +1259,7 @@ export function Table({
                   : "Your turn"}
           {!setup && !v.status.finished && (
             <small>
-              {spectator && "Spectating · "}
+              {spectator && (game.admin ? "Admin · " : "Spectating · ")}
               {replay && "Replay · "}
               Turn {turn.turnNumber} · {turn.actionsRemaining}{" "}
               {turn.actionsRemaining === 1 ? "action" : "actions"}
@@ -1420,6 +1423,7 @@ export function Table({
                 name={name(focused)}
                 active={!v.status.finished && actor === focused}
                 show={show}
+                allHands={game.admin?.allHands}
               />
             </div>
             <Decks v={v} draw={draw} maxAge={game.rules?.maxAge} />
@@ -1465,7 +1469,15 @@ export function Table({
                       </button>
                     ))
                   ) : (
-                    <p>{spectator ? "Hands are hidden from spectators." : "Your hand is empty."}</p>
+                    <p>
+                      {!spectator
+                        ? "Your hand is empty."
+                        : game.admin?.allHands
+                          ? "This hand is empty."
+                          : game.admin
+                            ? "Hands stay hidden at tables where people play."
+                            : "Hands are hidden from spectators."}
+                    </p>
                   )}
                 </div>
                 <div className="actions">
@@ -1622,7 +1634,9 @@ export function Table({
       )}
       {typeof panel === "object" && panel?.kind === "hand" && (
         <Modal title={`${name(panel.seat)}’s hand`} close={close}>
-          <p>You can inspect and meld these cards during your first action.</p>
+          {!game.admin?.allHands && (
+            <p>You can inspect and meld these cards during your first action.</p>
+          )}
           {pile(v, "hand", panel.seat).cards?.length ? (
             <div className="gallery">
               {pile(v, "hand", panel.seat).cards?.map((id) => (

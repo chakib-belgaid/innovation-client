@@ -408,24 +408,31 @@ export function restoreLog(game: Game, c: Catalog): Entry[] {
   } catch {
     /* The engine's history is also available without browser storage. */
   }
+  return historyLog(game, c);
+}
+/** The log from the server's move summaries alone. */
+export function historyLog(game: Game, c: Catalog): Entry[] {
   return game.history.map((line, i) => fallback(line, -i - 1, c, game));
 }
 /**
  * Applies a refreshed view. A single move gets a detailed entry and its animation.
  * When other players made several moves in between, the log falls back to the server's summaries.
  */
-export function catchUp(before: Game, next: Game, c: Catalog, entries: Entry[]) {
-  if (before.view.matchId !== next.view.matchId) return { entries: restoreLog(next, c), animate: false };
+export function catchUp(before: Game, next: Game, c: Catalog, entries: Entry[], save = true) {
+  if (before.view.matchId !== next.view.matchId)
+    return { entries: save ? restoreLog(next, c) : historyLog(next, c), animate: false };
   if (next.streamSeq <= before.streamSeq) return { entries, animate: false };
   if ((next.moves ?? 0) - (before.moves ?? 0) > 1)
-    return { entries: next.history.map((line, i) => fallback(line, -i - 1, c, next)), animate: false };
-  return { entries: appendLog(before, next, c, entries), animate: true };
+    return { entries: historyLog(next, c), animate: false };
+  return { entries: appendLog(before, next, c, entries, save), animate: true };
 }
-export function appendLog(before: Game, next: Game, c: Catalog, entries: Entry[]) {
+/** Adds the latest move to the log. The browser keeps it for this table unless `save` is false. */
+export function appendLog(before: Game, next: Game, c: Catalog, entries: Entry[], save = true) {
   const added = describeMoves(before, next, c);
   // Both opening cards become public together.
   const previous = before.view.store.turn.phase === "setup" ? [] : entries;
   const updated = [...added, ...previous];
+  if (!save) return updated;
   try {
     sessionStorage.setItem(
       key,
