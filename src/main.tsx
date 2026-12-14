@@ -11,6 +11,8 @@ import {
   botTurn,
   shared as social,
 } from "./model";
+import { Admin } from "./admin";
+import { Failure, request } from "./api";
 import { JoinGame, WatchGame, inviteFromLink, watchFromLink } from "./invite";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
@@ -25,25 +27,6 @@ import "./endgame.css";
 import "./christmas.css";
 import "./wonder.css";
 
-class Failure extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-async function request<T>(route: string, data?: unknown): Promise<T> {
-  const response = await fetch(
-    `/api/${route}`,
-    data
-      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }
-      : {},
-  );
-  const json = await response.json();
-  if (!response.ok) throw new Failure(json.message ?? "The game could not be loaded.", response.status);
-  return json;
-}
 /** A finished game being watched back: every position, the log at each, and where we are. */
 type Watchback = { frames: Game[]; logs: Entry[][]; at: number; playing: boolean };
 
@@ -161,8 +144,10 @@ function App() {
   useEffect(() => {
     setBack((b) => (b && b.frames[0]?.view.matchId !== tableId ? null : b));
   }, [tableId]);
-  // A spectator hears every move; a player only needs to when other people share the table.
-  const live = !!game && (!!game.spectator || social(game));
+  // A spectator hears every move; a player only needs to when other people share the table, or
+  // when bots play every seat, since the admin dashboard can run them too.
+  const live =
+    !!game && (!!game.spectator || social(game) || game.players?.[game.view.viewer]?.kind === "bot");
   const matchId = game?.view.matchId;
   useEffect(() => {
     if (!matchId || !live) return;
@@ -462,10 +447,21 @@ document.addEventListener(
   },
   true,
 );
+/** The admin dashboard lives at #admin, apart from this browser's own table. */
+const isAdmin = () => location.hash.startsWith("#admin");
+function Root() {
+  const [admin, setAdmin] = useState(isAdmin);
+  useEffect(() => {
+    const onHash = () => setAdmin(isAdmin());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  return admin ? <Admin /> : <App />;
+}
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <GameTheme>
-      <App />
+      <Root />
     </GameTheme>,
   );

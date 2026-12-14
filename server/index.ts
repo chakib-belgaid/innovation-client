@@ -18,8 +18,12 @@ const externalEngine = process.env.ENGINE_URL?.trim().replace(/\/+$/, "") || nul
 const local = externalEngine ? null : await rules.start(join(data, "engine.sqlite"));
 const engineUrl = externalEngine ?? local?.url;
 if (!engineUrl) throw Error("No game engine URL available.");
+// The admin dashboard sees every table, so it needs a token nobody can guess.
+const adminToken = process.env.ADMIN_TOKEN?.trim() || undefined;
+if (adminToken && adminToken.length < 16) throw Error("ADMIN_TOKEN must be at least 16 characters.");
 const games = matches(engineUrl, join(data, "sessions.sqlite"), catalog, {
   publicUrl: published?.origin,
+  adminToken,
 });
 const catalogJson = JSON.stringify(catalog);
 const cookie = `innovation_${process.env.PORT ?? "4173"}`;
@@ -52,6 +56,8 @@ const server = Bun.serve({
 });
 console.log(`Innovation is ready at ${server.url}`);
 if (published) console.log(`Invite links use ${published.origin}`);
+if (adminToken)
+  console.log(`The admin dashboard is at ${published?.origin ?? server.url.origin}/#admin`);
 async function stop() {
   await server.stop(true);
   games.close();
