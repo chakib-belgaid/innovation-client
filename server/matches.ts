@@ -64,8 +64,14 @@ function describe(action: Action, view: Snapshot["view"], catalog: Catalog) {
     case "dogma": {
       const target =
         action.boardOwner && action.boardOwner !== seat ? ` on @${action.boardOwner}’s board` : "";
-      const mod = action.endorseCityColor ? " with Endorse" : action.auspice ? " with Auspice" : "";
-      return `${name} activated ${catalog.cards[action.card].name}${target}${mod}.`;
+      const mod = [
+        action.parley ? "Parley" : "",
+        action.endorseCityColor ? "Endorse" : "",
+        action.auspice ? "Auspice" : "",
+      ]
+        .filter(Boolean)
+        .join(" + ");
+      return `${name} activated ${catalog.cards[action.card].name}${target}${mod ? ` with ${mod}` : ""}.`;
     }
     case "showcase": {
       const card = pile(view, "display", seat).cards?.[0];
@@ -440,9 +446,7 @@ export function matches(
         commandId: crypto.randomUUID(),
       });
       const line = describe(action, snapshot.view, catalog);
-      const history = line
-        ? [line, ...JSON.parse(match.history)].slice(0, 100)
-        : JSON.parse(match.history);
+      const history = line ? [line, ...JSON.parse(match.history)] : JSON.parse(match.history);
       db.run("UPDATE matches SET history=?, moves=moves+1 WHERE matchId=?", [
         JSON.stringify(history),
         match.matchId,

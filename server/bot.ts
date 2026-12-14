@@ -34,7 +34,8 @@ export function choose(s: Snapshot, c: Catalog, random = Math.random) {
         (ahead ? 1 : 0) +
         (useful ? 1 : 0) +
         (ahead && a.auspice ? 1 : 0) -
-        (a.endorseJunkCard ? 2 : 0)
+        (a.endorseJunkCard ? 2 : 0) -
+        (a.parley ? 2 : 0)
       );
     }
     const gain = top ? card.value - c.cards[top].value : 2;

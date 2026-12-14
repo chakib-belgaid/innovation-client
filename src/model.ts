@@ -74,6 +74,7 @@ export type Action =
       endorseCityColor?: Color;
       endorseJunkCard?: string;
       auspice?: boolean;
+      parley?: boolean;
     }
   | { type: "showcase"; dogma: boolean }
   | { type: "decree"; decreeId: DecreeId }
@@ -380,6 +381,16 @@ export function actingSeat(v: View): Seat {
 export function opponents(v: View) {
   return v.seats.filter((s) => s !== v.viewer && !v.store.eliminated?.includes(s));
 }
+export function isDistant(v: View, a: Seat, b: Seat) {
+  if (a === b) return false;
+  const active = (v.seats ?? []).filter((s) => !v.store?.eliminated?.includes(s));
+  if (active.length < 4) return false;
+  const ia = active.indexOf(a);
+  const ib = active.indexOf(b);
+  if (ia < 0 || ib < 0) return false;
+  const diff = Math.abs(ia - ib);
+  return Math.min(diff, active.length - diff) > 1;
+}
 export function needsBot(g: Snapshot) {
   return !g.view.status.finished && g.legalActions.length === 0;
 }
@@ -404,20 +415,43 @@ export function updatedSelection(choice: Prompt, selected: string[], id: string)
   return selected.length < choice.max ? [...selected, id] : selected;
 }
 
+export function formatChoiceOption(
+  id: string,
+  allIds: readonly string[],
+  catalog: Catalog,
+): string | null {
+  const poolMatch = id.match(/^(\d+)_(\d+)$/);
+  if (poolMatch) {
+    const age = poolMatch[1];
+    const idx = Number(poolMatch[2]);
+    const sameAge = allIds.filter((other) => other.startsWith(`${age}_`)).length;
+    return sameAge > 1 ? `Age ${age} (#${idx + 1})` : `Age ${age}`;
+  }
+  const stdMatch = id.match(/^std:(\d+)$/);
+  if (stdMatch) return `Age ${stdMatch[1]}`;
+  const spMatch = id.match(/^sp:(.+)$/);
+  if (spMatch) return catalog.special?.[spMatch[1]]?.name ?? promptName(spMatch[1]);
+  return null;
+}
+
 export function dogmaPreview(
   effects: Card["effects"],
   ours: number,
   theirs: number,
   other = playerName.bot,
   multiple = false,
+  distant = false,
 ) {
   if (ours > theirs) {
-    if (effects.some((e) => e.kind === "demand")) return "Demands apply";
+    if (effects.some((e) => e.kind === "demand")) {
+      return distant ? `Demands apply (${other} may Parley)` : "Demands apply";
+    }
     if (!effects.some((e) => e.kind === "non_demand" || e.kind === "echo")) return "No dogma effects";
     return multiple ? "No share" : "Only you";
   }
   const shares = effects.some((e) => e.kind === "non_demand" || e.kind === "echo");
+  const shareText = distant ? `${other} may Parley to share` : `${other} shares`;
   if (effects.some((e) => e.kind === "compel"))
-    return shares ? `${other} shares · Compel applies` : "Compel applies";
-  return shares ? `${other} shares` : "No dogma effects";
+    return shares ? `${shareText} · Compel applies` : "Compel applies";
+  return shares ? shareText : "No dogma effects";
 }
