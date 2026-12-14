@@ -69,12 +69,20 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
           typeof body !== "object" ||
           Array.isArray(body) ||
           Object.keys(body).some(
-            (k) => !["extensions", "players", "friends", "name", "rules"].includes(k),
+            (k) => !["extensions", "players", "friends", "name", "rules", "autoplay"].includes(k),
           )
         )
           throw new Problem("Invalid game options.", 400);
         return reply(
-          await games.start(key, body.extensions, body.players, body.friends, body.name, body.rules),
+          await games.start(
+            key,
+            body.extensions,
+            body.players,
+            body.friends,
+            body.name,
+            body.rules,
+            body.autoplay,
+          ),
         );
       }
       if (pathname === "/api/join") {

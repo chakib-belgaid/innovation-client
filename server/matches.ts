@@ -264,6 +264,14 @@ export function selectedFriends(count: unknown, seats: number): number {
 
 const reserved = new Set(["you", ...Object.values(playerName).map((n) => n.toLowerCase())]);
 /** Display names are shown to every player at the table, so keep them short and plain. */
+/** On autopilot a bot plays the host's seat too, so the host only watches. Friends cannot join. */
+export function selectedAutoplay(input: unknown, friends: number): boolean {
+  if (input === undefined || input === null || input === false) return false;
+  if (input !== true) throw new Problem("Invalid game options.", 400);
+  if (friends) throw new Problem("An all-bot game has no seats for friends.", 400);
+  return true;
+}
+
 /** Checks the rules a host changed. Missing keys keep the ruleset's defaults. */
 export function selectedRules(input: unknown): GameRules {
   if (input === undefined || input === null) return {};
@@ -562,8 +570,11 @@ export function matches(
         )
         .replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref),
     );
+    // On autopilot the viewer's own seat is a bot: this browser watches and advances it like any other.
+    const watching = players[viewer]?.kind === "bot";
     const game: Game = {
       ...snapshot,
+      ...(watching ? { legalActions: [], resolution: null } : {}),
       history,
       extensions: JSON.parse(match.extensions),
       players,
@@ -608,9 +619,11 @@ export function matches(
     invited: unknown = 0,
     host?: unknown,
     changes?: unknown,
+    autoplay?: unknown,
   ) {
     const seats = selectedSeats(count);
     const friends = selectedFriends(invited, seats.length);
+    const watch = selectedAutoplay(autoplay, friends);
     const name = friends ? cleanName(host) : null;
     const enabled = selectExtensions(selection);
     const rules = selectedRules(changes);
@@ -649,7 +662,7 @@ export function matches(
         db.run("INSERT INTO seats (matchId,seat,kind,owner,invite,name) VALUES (?,?,?,?,?,?)", [
           matchId,
           seat,
-          i === 0 || friend ? "human" : "bot",
+          (i === 0 && !watch) || friend ? "human" : "bot",
           i === 0 ? key : null,
           friend ? randomToken() : null,
           i === 0 ? name : null,
@@ -800,8 +813,9 @@ export function matches(
         throw new Problem("The table has changed. Refresh to see the current move.");
       }
       const seat = needsBot(human) ? actingSeat(human.view) : player.seat;
-      const automated = seat !== player.seat;
-      if (automated && human.players?.[seat]?.kind !== "bot")
+      // On autopilot the player's own seat is a bot, which this browser advances like the others.
+      const automated = human.players?.[seat]?.kind === "bot";
+      if (seat !== player.seat && !automated)
         throw new Problem(`Waiting for ${human.players?.[seat]?.name ?? "another player"}.`);
       if ((play.index === -1) !== automated) throw new Problem("Wait for the active player.");
       const token = JSON.parse(match.tokens)[seat];

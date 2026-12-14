@@ -39,6 +39,7 @@ export function NewGame({
     friends: number,
     name: string,
     rules: GameRules,
+    autoplay: boolean,
   ) => void;
   close: () => void;
 }) {
@@ -52,8 +53,10 @@ export function NewGame({
     ...(maxAge !== undefined ? { maxAge } : {}),
   };
   const [invited, invite] = useState(0);
-  const friends = Math.min(invited, players - 1);
-  const bots = players - 1 - friends;
+  // In an all-bot game a bot plays your seat too and you watch, so there is no room for friends.
+  const [watch, setWatch] = useState(game?.players?.[game.view.viewer]?.kind === "bot");
+  const friends = watch ? 0 : Math.min(invited, players - 1);
+  const bots = players - (watch ? 0 : 1) - friends;
   const [name, setName] = useState(savedName);
   const saved = game && !game.view.status.finished;
   const [picked, select] = useState<Extension[]>(game?.extensions ?? []);
@@ -81,7 +84,7 @@ export function NewGame({
             disabled={busy || (friends > 0 && !name.trim())}
             onClick={() => {
               if (friends) rememberName(name);
-              start(enabled, players, friends, name.trim(), rules);
+              start(enabled, players, friends, name.trim(), rules, watch);
             }}
           >
             {saved ? <RotateCcw /> : <Play fill="currentColor" />}
@@ -114,7 +117,11 @@ export function NewGame({
               {seatOrder.slice(0, players).map((seat, i) => (
                 <span key={seat} data-player={seat}>
                   <Emblem seat={seat} />
-                  {i > 0 && i <= friends ? `Friend ${i}` : playerName[seat]}
+                  {i > 0 && i <= friends
+                    ? `Friend ${i}`
+                    : i === 0 && watch
+                      ? "Your bot"
+                      : playerName[seat]}
                 </span>
               ))}
               <small>
@@ -135,7 +142,7 @@ export function NewGame({
                     aria-label={`${n} ${n === 1 ? "friend" : "friends"}`}
                     aria-pressed={friends === n}
                     key={n}
-                    disabled={busy}
+                    disabled={busy || (watch && n > 0)}
                     onClick={() => invite(n)}
                   >
                     {n}
@@ -143,6 +150,32 @@ export function NewGame({
                 ))}
               </fieldset>
             </div>
+            <div className="player-count">
+              <strong>Your seat</strong>
+              <fieldset className="seat-picker" aria-label="Who plays your seat">
+                <button
+                  type="button"
+                  aria-pressed={!watch}
+                  disabled={busy}
+                  onClick={() => setWatch(false)}
+                >
+                  You
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={watch}
+                  disabled={busy}
+                  onClick={() => setWatch(true)}
+                >
+                  Bot
+                </button>
+              </fieldset>
+            </div>
+            {watch && (
+              <p className="invite-note">
+                Bots play every seat and you watch from yours. Pause or speed them up from the table.
+              </p>
+            )}
             {friends > 0 && (
               <>
                 <NameField value={name} change={setName} />
