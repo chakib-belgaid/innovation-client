@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import {
   type Action,
+  type ChoiceOutcome,
   type Extension,
   extensions,
   type Catalog,
@@ -11,6 +12,7 @@ import {
   type Snapshot,
   needsBot,
   actingSeat,
+  parsePrompt,
   playerName,
   seatOrder,
   pile,
@@ -214,6 +216,7 @@ export function matches(
   }
   // Moves on one match run one at a time, so two browsers cannot advance the same bot twice.
   const queues = new Map<string, Promise<unknown>>();
+  const lastChoices = new Map<string, ChoiceOutcome>();
   function serial<T>(matchId: string, task: () => Promise<T>): Promise<T> {
     const run = (queues.get(matchId) ?? Promise.resolve()).then(task, task);
     const tail = run.catch(() => undefined);
@@ -267,6 +270,8 @@ export function matches(
       players,
       moves: match.moves,
     };
+    const lastChoice = lastChoices.get(match.matchId);
+    if (lastChoice && lastChoice.moves === match.moves) game.lastChoice = lastChoice;
     const open = rows.filter((row) => row.kind === "human" && !row.owner && row.invite);
     if (viewer === "you" && open.length)
       game.invites = Object.fromEntries(
@@ -282,6 +287,7 @@ export function matches(
     if (player.seat === "you") {
       const shared = seatsOf.all(player.matchId).some((s) => s.seat !== "you" && s.kind === "human");
       if (shared) db.run("UPDATE matches SET closed=1 WHERE matchId=?", [player.matchId]);
+      lastChoices.delete(player.matchId);
     } else {
       db.run("UPDATE seats SET kind='bot', owner=NULL WHERE matchId=? AND seat=? AND owner=?", [
         player.matchId,
@@ -349,6 +355,7 @@ export function matches(
       db.run("UPDATE matches SET closed=1 WHERE matchId=?", [matchId]);
       db.run("DELETE FROM players WHERE matchId=?", [matchId]);
     })();
+    lastChoices.delete(matchId);
     notify(matchId);
   }
 
@@ -500,8 +507,20 @@ export function matches(
         JSON.stringify(history),
         match.matchId,
       ]);
-      notify(match.matchId);
       const updated = findMatch.get(match.matchId) as MatchRow;
+      if (action.type === "answer" && !result.view.status.finished) {
+        const { base } = parsePrompt(action.choice.prompt);
+        const skipped = !selected?.length || (base === "echoes.foreseen_dogma" && selected[0] === "no");
+        lastChoices.set(match.matchId, {
+          moves: updated.moves,
+          seat,
+          prompt: action.choice.prompt,
+          skipped,
+        });
+      } else {
+        lastChoices.delete(match.matchId);
+      }
+      notify(match.matchId);
       // Bot responses include its private cards. Re-project the match for this player every time.
       return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated);
     });

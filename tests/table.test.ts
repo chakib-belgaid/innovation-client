@@ -5,6 +5,9 @@ import {
   type Prompt,
   icons,
   isDistant,
+  parsePrompt,
+  promptName,
+  scorePoints,
   formatChoiceOption,
   updatedSelection,
   achievementCount,
@@ -97,5 +100,59 @@ test("formatChoiceOption formats Telescope achievement pool indices and std/sp a
   expect(formatChoiceOption("10_0", opts, catalog)).toBe("Age 10");
   expect(formatChoiceOption("std:6", ["std:6", "sp:wonder"], catalog)).toBe("Age 6");
   expect(formatChoiceOption("sp:wonder", ["std:6", "sp:wonder"], catalog)).toBe("Wonder");
+  expect(formatChoiceOption("junk3", ["exchange", "junk3"], catalog)).toBe("Junk Age 3 deck");
+  expect(formatChoiceOption("yellow_right_purple_none", ["yellow_right_purple_none"], catalog)).toBe(
+    "Splay yellow right, unsplay purple",
+  );
+  expect(formatChoiceOption("0_base_1", ["0_base_1", "1_echoes_3"], catalog)).toBe("Age 1 (Base)");
   expect(formatChoiceOption("B001", ["B001"], catalog)).toBeNull();
+});
+
+test("parsePrompt, promptName, and scorePoints handle card-scoped prompts, abbreviations, and public score backs", () => {
+  expect(parsePrompt("base.parley_avoid_demand:U010")).toEqual({
+    base: "base.parley_avoid_demand",
+    cardId: "U010",
+  });
+  expect(parsePrompt("echoes.foreseen_dogma:E036")).toEqual({
+    base: "echoes.foreseen_dogma",
+    cardId: "E036",
+  });
+  expect(parsePrompt("U028.splay_yb_left")).toEqual({ base: "U028.splay_yb_left" });
+  expect(promptName("U028.splay_yb_left")).toBe("Splay yellow or blue left");
+  expect(promptName("U005.return_yb_board")).toBe("Return yellow or blue board");
+
+  const catalog = {
+    cards: {
+      E001: {
+        id: "E001",
+        set: "echoes",
+        age: 1,
+        value: 1,
+        slots: [{ slot: "bottomRight", icon: "bonus", bonus_points: 5 }],
+      },
+    },
+    visible: {},
+    sets: {},
+  } as unknown as Catalog;
+  const view = {
+    viewer: "you",
+    seats: ["you", "bot", "bot2"],
+    piles: [
+      {
+        zone: "score",
+        seat: "bot",
+        count: 2,
+        backs: [
+          { age: 8, set: "base" },
+          { age: 9, set: "echoes" },
+        ],
+        attrs: {},
+      },
+      { zone: "board", seat: "bot", key: "red", count: 1, cards: ["E001"], attrs: { splay: "none" } },
+      { zone: "score", seat: "bot2", count: 2, attrs: {} },
+    ],
+    store: { specials: {} },
+  } as unknown as View;
+  expect(scorePoints(view, "bot", catalog)).toBe(22);
+  expect(scorePoints(view, "bot2", catalog)).toBeNull();
 });

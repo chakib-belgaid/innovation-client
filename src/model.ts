@@ -108,6 +108,13 @@ export type Snapshot = {
   streamSeq: number;
   resolution: { resolutionId: string; choiceIndex: number } | null;
 };
+/** Public metadata about the immediately preceding choice (never includes card or option IDs). */
+export type ChoiceOutcome = {
+  moves: number;
+  seat: Seat;
+  prompt: string;
+  skipped: boolean;
+};
 /** "open" is an invited seat that nobody has claimed yet. */
 export type Player = { name: string; kind: "human" | "bot" | "open" };
 export type Game = Snapshot & {
@@ -119,6 +126,8 @@ export type Game = Snapshot & {
   invites?: Partial<Record<Seat, string>>;
   /** Moves made at this table, so a browser can tell when it missed some. */
   moves?: number;
+  /** Whether the latest move was a skipped or confirmed choice. */
+  lastChoice?: ChoiceOutcome;
 };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 
@@ -317,36 +326,55 @@ export function bonusPoints(v: View, seat: Seat, catalog: Catalog) {
   );
   return values.length ? Math.max(...values) + values.length - 1 : 0;
 }
-export function yourPoints(v: View, c: Catalog) {
-  let total = (pile(v, "score", v.viewer).cards ?? []).reduce(
-    (sum, id) => sum + (c.cards[id].age ?? c.cards[id].value),
-    bonusPoints(v, v.viewer, c),
-  );
-  if (c.sets?.figures?.available && !v.store?.eliminated?.includes(v.viewer)) {
-    const counts = icons(v, v.viewer, c);
-    for (const opp of activeOpponentsOf(v, v.viewer)) {
+export function scorePilePoints(v: View, seat: Seat, c: Catalog): number | null {
+  const score = pile(v, "score", seat);
+  if (seat === v.viewer) {
+    return (score.cards ?? []).reduce(
+      (sum, id) => sum + (c.cards?.[id]?.age ?? c.cards?.[id]?.value ?? 0),
+      0,
+    );
+  }
+  if (score.count === 0) return 0;
+  if (score.backs && score.backs.length === score.count) {
+    return score.backs.reduce((sum, back) => sum + back.age, 0);
+  }
+  return null;
+}
+export function scorePoints(v: View, seat: Seat, c: Catalog): number | null {
+  const base = scorePilePoints(v, seat, c);
+  if (base === null) return null;
+  let total = base + bonusPoints(v, seat, c);
+  if (c.sets?.figures?.available && !v.store?.eliminated?.includes(seat)) {
+    const counts = icons(v, seat, c);
+    for (const opp of activeOpponentsOf(v, seat)) {
       if (hasTopCard(v, opp, "F002")) total -= counts.castle ?? 0;
     }
-    if (hasTopCard(v, v.viewer, "F003")) total += effectiveHandCount(v, v.viewer);
-    if (hasTopCard(v, v.viewer, "F014")) total += counts.castle ?? 0;
-    if (hasTopCard(v, v.viewer, "F030")) total += visibleBoardCards(v, v.viewer);
-    if (hasTopCard(v, v.viewer, "F039")) {
-      for (const id of effectiveHandCards(v, v.viewer)) {
-        total += c.cards[id].age ?? c.cards[id].value;
+    if (hasTopCard(v, seat, "F003")) total += effectiveHandCount(v, seat);
+    if (hasTopCard(v, seat, "F014")) total += counts.castle ?? 0;
+    if (hasTopCard(v, seat, "F030")) total += visibleBoardCards(v, seat);
+    if (hasTopCard(v, seat, "F039")) {
+      if (seat !== v.viewer && effectiveHandCards(v, seat).length < effectiveHandCount(v, seat)) {
+        return null;
+      }
+      for (const id of effectiveHandCards(v, seat)) {
+        total += c.cards?.[id]?.age ?? c.cards?.[id]?.value ?? 0;
       }
     }
-    if (hasTopCard(v, v.viewer, "F049") && (counts.factory ?? 0) > 0) {
-      total += (counts.factory ?? 0) * achievementCount(v, v.viewer, c);
+    if (hasTopCard(v, seat, "F049") && (counts.factory ?? 0) > 0) {
+      total += (counts.factory ?? 0) * achievementCount(v, seat, c);
     }
-    if (hasTopCard(v, v.viewer, "F081")) {
+    if (hasTopCard(v, seat, "F081")) {
       const clocks = counts.clock ?? 0;
       total += clocks * clocks;
     }
-    if (hasTopCard(v, v.viewer, "F093")) {
+    if (hasTopCard(v, seat, "F093")) {
       for (const age of eras) total += pile(v, "junk", undefined, String(age)).count * age;
     }
   }
   return Math.max(0, total);
+}
+export function yourPoints(v: View, c: Catalog) {
+  return scorePoints(v, v.viewer, c) ?? 0;
 }
 export function supplyAges(v: View) {
   return v.store?.age0Introduced || pile(v, "figuresDeck", undefined, "0").count > 0
@@ -405,8 +433,37 @@ export function botTurn(g: Game) {
 export function shared(g: Game) {
   return Object.entries(g.players ?? {}).some(([seat, p]) => seat !== g.view.viewer && p.kind !== "bot");
 }
+export function parsePrompt(prompt: string): { base: string; cardId?: string } {
+  const colon = prompt.indexOf(":");
+  if (colon < 0) return { base: prompt };
+  const base = prompt.slice(0, colon);
+  const cardId = prompt.slice(colon + 1) || undefined;
+  return { base, cardId };
+}
+
+const promptWordMap: Record<string, string> = {
+  yb: "yellow or blue",
+  rg: "red or green",
+  rb: "red or blue",
+  rp: "red or purple",
+  ry: "red or yellow",
+  gb: "green or blue",
+  gp: "green or purple",
+  gy: "green or yellow",
+  bp: "blue or purple",
+  yp: "yellow or purple",
+  std: "standard",
+  ach: "achievement",
+  val: "value",
+};
 export function promptName(id: string) {
-  return (id.split(".").at(-1) ?? id).replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+  const base = parsePrompt(id).base;
+  const tail = base.split(".").at(-1) ?? base;
+  const expanded = tail
+    .split("_")
+    .map((word) => promptWordMap[word] ?? word)
+    .join(" ");
+  return expanded.replace(/^./, (c) => c.toUpperCase());
 }
 export function updatedSelection(choice: Prompt, selected: string[], id: string) {
   if (!choice.options.some((o) => o.id === id && o.enabled)) return selected;
@@ -415,17 +472,63 @@ export function updatedSelection(choice: Prompt, selected: string[], id: string)
   return selected.length < choice.max ? [...selected, id] : selected;
 }
 
+const choiceOptionLabels: Record<string, string> = {
+  junk3: "Junk Age 3 deck",
+  score8_return: "Score an 8 and return cards",
+  draw_higher: "Draw a higher card",
+  draw_3: "Draw an Age 3 card",
+  draw_4: "Draw an Age 4 card",
+  draw_11: "Draw an Age 11 card",
+  draw_two_10: "Draw two Age 10 cards",
+  foreshadow_4: "Foreshadow an Age 4 card",
+  draw_foreshadow: "Draw and foreshadow",
+  tuck_forecast: "Tuck from Forecast",
+  draw_meld_2: "Draw and meld an Age 2 card",
+  draw_foreshadow_3: "Draw and foreshadow an Age 3 card",
+  junk_safeguard_tops: "Junk and safeguard top cards",
+  score_two_secrets: "Score two secrets",
+  draw_junk_two_7: "Draw and junk two Age 7 cards",
+  exchange_score_junk: "Exchange score pile and junk",
+  safeguard_all_pool: "Safeguard all available achievements",
+  secrets_to_hand: "Move secrets to hand",
+  hand_to_pool: "Move hand to achievements",
+  bottoms_to_hand: "Return bottom cards to hand",
+  tuck_all_score: "Tuck all score cards",
+  score_hand_value: "Score by hand value",
+  score_two_8: "Score two Age 8 cards",
+  safeguard_two_pool: "Safeguard two achievements",
+  safeguard_pool: "Safeguard an achievement",
+  draw_safeguard_4: "Draw and safeguard an Age 4 card",
+  draw_reveal_higher: "Draw and reveal a higher card",
+  achieve_secrets: "Claim secrets as achievements",
+  splay_left_exec: "Splay left and execute",
+  meld_splay_right: "Meld and splay right",
+  splay_up_draw_9: "Splay up and draw an Age 9 card",
+  yellow_right_purple_none: "Splay yellow right, unsplay purple",
+  purple_right_yellow_none: "Splay purple right, unsplay yellow",
+};
+
 export function formatChoiceOption(
   id: string,
   allIds: readonly string[],
   catalog: Catalog,
 ): string | null {
+  const mapped = choiceOptionLabels[id];
+  if (mapped) return mapped;
   const poolMatch = id.match(/^(\d+)_(\d+)$/);
   if (poolMatch) {
     const age = poolMatch[1];
     const idx = Number(poolMatch[2]);
     const sameAge = allIds.filter((other) => other.startsWith(`${age}_`)).length;
     return sameAge > 1 ? `Age ${age} (#${idx + 1})` : `Age ${age}`;
+  }
+  const backMatch = id.match(/^(\d+)_(base|unseen|echoes|cities|artifacts|figures)_(\d+)$/);
+  if (backMatch) {
+    const idx = Number(backMatch[1]);
+    const set = promptName(backMatch[2]);
+    const age = backMatch[3];
+    const same = allIds.filter((other) => other.endsWith(`_${backMatch[2]}_${age}`)).length;
+    return same > 1 ? `Age ${age} (${set} #${idx + 1})` : `Age ${age} (${set})`;
   }
   const stdMatch = id.match(/^std:(\d+)$/);
   if (stdMatch) return `Age ${stdMatch[1]}`;

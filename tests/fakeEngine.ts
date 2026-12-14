@@ -1,5 +1,13 @@
 import type { Seat, Snapshot } from "../src/model";
 
+type PendingSpec = {
+  seat: Seat;
+  prompt: string;
+  options: string[];
+  min: number;
+  max: number;
+};
+
 type Match = {
   seats: Seat[];
   codes: Record<string, Seat>;
@@ -10,6 +18,7 @@ type Match = {
   drawn: number;
   boards: Record<string, string[]>;
   committed: Record<string, boolean>;
+  pending?: PendingSpec | null;
 };
 
 /**
@@ -27,23 +36,39 @@ export function fakeEngine({ opening = false } = {}) {
     const finished = m.drawn >= 10;
     const setup = m.seats.some((seat) => !m.committed[seat]);
     const mine = !finished && !setup && m.seats[m.active] === viewer;
-    const legalActions: Snapshot["legalActions"] = setup
-      ? m.committed[viewer]
-        ? []
-        : m.hands[viewer].map((card) => ({ type: "initial_meld", card }))
-      : mine
-        ? [{ type: "draw", age: 1 }]
-        : [];
+    const pend = !finished ? (m.pending ?? null) : null;
+    const legalActions: Snapshot["legalActions"] = pend
+      ? pend.seat === viewer
+        ? [
+            {
+              type: "answer",
+              choice: {
+                prompt: pend.prompt,
+                min: pend.min,
+                max: pend.max,
+                ordered: false,
+                options: pend.options.map((id) => ({ id, enabled: true })),
+              },
+            },
+          ]
+        : []
+      : setup
+        ? m.committed[viewer]
+          ? []
+          : m.hands[viewer].map((card) => ({ type: "initial_meld", card }))
+        : mine
+          ? [{ type: "draw", age: 1 }]
+          : [];
     return {
       version: m.version,
       streamSeq: m.seq,
-      resolution: null,
+      resolution: pend ? { resolutionId: "res_fake", choiceIndex: 0 } : null,
       legalActions,
       view: {
         matchId,
         viewer,
         seats: m.seats,
-        pending: null,
+        pending: pend ? { own: pend.seat === viewer, seat: pend.seat, prompt: pend.prompt } : null,
         status: { finished, winners: finished ? [m.seats[0]] : [], reason: finished ? "score" : null },
         piles: m.seats.flatMap((seat) => [
           {
@@ -125,6 +150,11 @@ export function fakeEngine({ opening = false } = {}) {
         match.committed[auth.seat] = true;
         match.version++;
         match.seq++;
+      } else if (parts[2] === "commands" && match.pending && body.resolutionId === "res_fake") {
+        if (match.pending.seat !== auth.seat) return fail(409, "NOT_YOUR_TURN");
+        match.pending = null;
+        match.version++;
+        match.seq++;
       } else if (parts[2] === "commands") {
         if (match.seats[match.active] !== auth.seat || match.drawn >= 10)
           return fail(409, "NOT_YOUR_TURN");
@@ -142,6 +172,10 @@ export function fakeEngine({ opening = false } = {}) {
     setFailure: (matchId: string, failure: { status: number; code: string } | null) => {
       if (failure) failures.set(matchId, failure);
       else failures.delete(matchId);
+    },
+    setPending: (matchId: string, pending: PendingSpec | null) => {
+      const m = matches.get(matchId);
+      if (m) m.pending = pending;
     },
     stop: () => server.stop(true),
   };

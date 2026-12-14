@@ -332,6 +332,10 @@
 [data-theme="christmas"] .plaque span {
   background: var(--pine);
 }
+[data-theme="christmas"] .theme-picker button:not([aria-pressed="true"]) {
+  color: #c8d8ce;
+  opacity: 0.78;
+}
 [data-theme="christmas"] .plaque.primary span,
 [data-theme="christmas"] .theme-picker button[aria-pressed="true"],
 [data-theme="christmas"] .tree[aria-pressed="true"],
@@ -339,6 +343,12 @@
   background: var(--cranberry);
   color: var(--pearl);
   box-shadow: inset 0 0 0 1px #ffcf8591;
+}
+[data-theme="christmas"] .theme-picker button[aria-pressed="true"] {
+  border: 1px solid #ffd588;
+  box-shadow:
+    inset 0 0 0 1px #ffd58875,
+    0 0 10px #a1203488;
 }
 [data-theme="christmas"] .primary :where(span) svg {
   color: var(--gold);
