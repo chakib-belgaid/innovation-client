@@ -43,6 +43,7 @@ export class Problem extends Error {
   constructor(
     message: string,
     readonly status = 409,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -232,11 +233,14 @@ export function matches(
       signal: AbortSignal.timeout(10000),
     });
     const result = await response.json();
-    if (!response.ok)
+    if (!response.ok) {
+      const code = typeof result?.error?.code === "string" ? result.error.code : undefined;
       throw new Problem(
-        `Engine rejected the request (${result.error?.code ?? response.status}).`,
+        `Engine rejected the request (${code ?? response.status}).`,
         response.status,
+        code,
       );
+    }
     return result as T;
   }
 
@@ -339,12 +343,37 @@ export function matches(
     return (await state(key)) as Game;
   }
 
+  /** Retires a saved table that can no longer be loaded under the current engine ruleset. */
+  function retire(matchId: string) {
+    db.transaction(() => {
+      db.run("UPDATE matches SET closed=1 WHERE matchId=?", [matchId]);
+      db.run("DELETE FROM players WHERE matchId=?", [matchId]);
+    })();
+    notify(matchId);
+  }
+
+  // Engine tokens are stored server-side per match, so UNAUTHORIZED means engine.sqlite lost the match.
+  function isStaleEngineError(err: unknown): err is Problem {
+    return (
+      err instanceof Problem &&
+      (err.code === "RULESET_MISMATCH" || err.code === "MATCH_NOT_FOUND" || err.code === "UNAUTHORIZED")
+    );
+  }
+
   async function state(key: string): Promise<Game | null> {
     const player = findPlayer.get(key);
     const match = player && findMatch.get(player.matchId);
     if (!player || !match || match.closed) return null;
     const token = JSON.parse(match.tokens)[player.seat];
-    return decorate(await engine<Snapshot>(`/${match.matchId}`, token), player.seat, match);
+    try {
+      return decorate(await engine<Snapshot>(`/${match.matchId}`, token), player.seat, match);
+    } catch (err) {
+      if (isStaleEngineError(err)) {
+        retire(match.matchId);
+        return null;
+      }
+      throw err;
+    }
   }
 
   async function join(key: string, invite: unknown, name: unknown) {
@@ -354,6 +383,8 @@ export function matches(
       throw new Problem("This invite link is not valid. Ask the host to send it again.", 404);
     if (match.closed) throw new Problem("The host has closed this table.", 410);
     return serial(match.matchId, async () => {
+      if (findMatch.get(match.matchId)?.closed)
+        throw new Problem("The host has closed this table.", 410);
       const current = seatsOf.all(match.matchId);
       const mine = current.find((s) => s.owner === key);
       if (mine && mine.seat !== seat.seat)
@@ -369,7 +400,20 @@ export function matches(
         );
         if (taken) throw new Problem(`Someone at this table is already called “${chosen}”.`, 409);
         const host = JSON.parse(match.tokens).you;
-        const snapshot = await engine<Snapshot>(`/${match.matchId}`, host);
+        let snapshot: Snapshot;
+        try {
+          snapshot = await engine<Snapshot>(`/${match.matchId}`, host);
+        } catch (err) {
+          if (isStaleEngineError(err)) {
+            retire(match.matchId);
+            throw new Problem(
+              "This table expired after a rules update. Ask the host for a new game.",
+              410,
+              err.code,
+            );
+          }
+          throw err;
+        }
         if (snapshot.view.status.finished) throw new Problem("This game is already over.", 410);
         db.transaction(() => {
           if (findPlayer.get(key)?.matchId !== match.matchId) leave(key);
@@ -392,7 +436,10 @@ export function matches(
           seat.seat,
         ]);
       }
-      return (await state(key)) as Game;
+      const loaded = await state(key);
+      if (!loaded)
+        throw new Problem("This table expired after a rules update. Ask the host for a new game.", 410);
+      return loaded;
     });
   }
 
@@ -407,7 +454,9 @@ export function matches(
     );
     if (change.changes !== 1) throw new Problem("This seat is no longer open.");
     notify(player.matchId);
-    return (await state(key)) as Game;
+    const loaded = await state(key);
+    if (!loaded) throw new Problem("This table expired after a rules update. Start a new game.", 410);
+    return loaded;
   }
 
   async function move(key: string, play: Play) {

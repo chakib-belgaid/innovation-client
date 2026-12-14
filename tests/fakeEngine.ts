@@ -20,6 +20,7 @@ type Match = {
 export function fakeEngine({ opening = false } = {}) {
   const matches = new Map<string, Match>();
   const tokens = new Map<string, { matchId: string; seat: Seat }>();
+  const failures = new Map<string, { status: number; code: string }>();
   const random = () => crypto.randomUUID().replaceAll("-", "");
   function snapshot(matchId: string, viewer: Seat): Snapshot {
     const m = matches.get(matchId) as Match;
@@ -103,6 +104,8 @@ export function fakeEngine({ opening = false } = {}) {
       }
       const match = matches.get(parts[1]);
       if (!match) return fail(404, "NO_MATCH");
+      const forced = failures.get(parts[1]);
+      if (forced && parts[2] !== "join") return fail(forced.status, forced.code);
       if (parts[2] === "join") {
         const seat = match.codes[body.joinCode];
         if (!seat) return fail(403, "BAD_CODE");
@@ -134,5 +137,12 @@ export function fakeEngine({ opening = false } = {}) {
       return Response.json(snapshot(parts[1], auth.seat));
     },
   });
-  return { url: server.url.origin, stop: () => server.stop(true) };
+  return {
+    url: server.url.origin,
+    setFailure: (matchId: string, failure: { status: number; code: string } | null) => {
+      if (failure) failures.set(matchId, failure);
+      else failures.delete(matchId);
+    },
+    stop: () => server.stop(true),
+  };
 }
