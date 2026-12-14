@@ -8,7 +8,7 @@ import {
   PanelsTopLeft,
   Trophy,
   Layers,
-  CircleStar,
+  Star,
   Plus,
   ChevronRight,
   Sparkles,
@@ -337,6 +337,18 @@ function DecreeList({ game, send, busy }: { game: Game; send: Send; busy: boolea
     </>
   );
 }
+const promptCopy: Record<string, { title: string; heading: string; note: string }> = {
+  "echoes.promote": {
+    title: "Foresee a card",
+    heading: "Promote from Forecast",
+    note: "Choose a card from your Forecast to meld and activate as foreseen.",
+  },
+  "echoes.foreseen_dogma": {
+    title: "Foreseen dogma",
+    heading: "Activate foreseen dogma?",
+    note: "Choose whether to activate the dogma of the card you just promoted from your Forecast.",
+  },
+};
 function Choice({
   q,
   send,
@@ -353,75 +365,104 @@ function Choice({
   const { cards } = useCards();
   const [chosen, pick] = useState<string[]>([]);
   const card = cards[q.prompt.split(".")[0]];
+  const copy = promptCopy[q.prompt];
   const count = q.min === q.max ? String(q.min) : `${q.min}–${q.max}`;
+  const items = q.options.map((o) => {
+    const karmaMatch = o.id.match(/^([A-Z]\d{3})\.\d+\.(\w+)$/);
+    const [prefix, suffix] = o.id.split(":");
+    const seat = seatOrder.find((s) => s === (karmaMatch ? karmaMatch[2] : prefix));
+    const indexedScore = /^\d+$/.test(prefix) && suffix?.startsWith("age_");
+    const name = seat
+      ? nameOf(game, seat)
+      : indexedScore
+        ? `Card ${Number(prefix) + 1}`
+        : promptName(prefix);
+    const id = karmaMatch ? karmaMatch[1] : (suffix ?? prefix);
+    const c = Object.hasOwn(cards, id) ? cards[id] : null;
+    const label = c
+      ? c.name
+      : !suffix
+        ? name
+        : /^\d+$/.test(id)
+          ? `Card ${Number(id) + 1}`
+          : promptName(id);
+    return { o, karmaMatch, suffix, seat, name, id, c, label };
+  });
+  const hasCardOptions = items.some((item) => item.c !== null);
   return (
-    <Modal title={card?.name ?? "Choose"} close={hide}>
+    <Modal title={card?.name ?? copy?.title ?? "Choose"} close={hide}>
       {card?.effects.map((e) => (
         <p key={e.text}>{e.text}</p>
       ))}
-      <h3>{promptName(q.prompt)}</h3>
+      <h3>{copy?.heading ?? promptName(q.prompt)}</h3>
+      {copy?.note && <p>{copy.note}</p>}
       <p>
         Select {count}
         {q.ordered ? " in order" : ""}. {q.min === 0 && "You may skip."}
       </p>
-      <div className="choices">
-        {q.options.map((o) => {
-          const karmaMatch = o.id.match(/^([A-Z]\d{3})\.\d+\.(\w+)$/);
-          const [prefix, suffix] = o.id.split(":");
-          const seat = seatOrder.find((s) => s === (karmaMatch ? karmaMatch[2] : prefix));
-          const indexedScore = /^\d+$/.test(prefix) && suffix?.startsWith("age_");
-          const name = seat
-            ? nameOf(game, seat)
-            : indexedScore
-              ? `Card ${Number(prefix) + 1}`
-              : promptName(prefix);
-          const id = karmaMatch ? karmaMatch[1] : (suffix ?? prefix);
-          const c = Object.hasOwn(cards, id) ? cards[id] : null;
+      <div className={hasCardOptions ? "choices card-choices" : "choices"}>
+        {items.map(({ o, karmaMatch, suffix, seat, name, id, c, label }) => {
           const pos = chosen.indexOf(o.id);
-          const label = c
-            ? c.name
-            : !suffix
-              ? name
-              : /^\d+$/.test(id)
-                ? `Card ${Number(id) + 1}`
-                : promptName(id);
+          if (c) {
+            return (
+              <button
+                type="button"
+                key={o.id}
+                className="choice-card"
+                data-player={seat}
+                data-set={c.set}
+                data-card={id}
+                aria-pressed={pos >= 0}
+                disabled={!o.enabled || busy}
+                onClick={() => pick(updatedSelection(q, chosen, o.id))}
+              >
+                <span className="choice-card-bar">
+                  {(suffix || karmaMatch) && (
+                    <span className="choice-card-origin">
+                      {seat && <Emblem seat={seat} />}
+                      {name}
+                    </span>
+                  )}
+                  {pos >= 0 ? (
+                    <b className="choice-pick">{q.ordered || q.max > 1 ? `#${pos + 1}` : "Selected"}</b>
+                  ) : (
+                    <span className="choice-pick-idle">{o.enabled ? "Select" : "Unavailable"}</span>
+                  )}
+                </span>
+                <Face id={id} full />
+              </button>
+            );
+          }
           return (
             <button
               type="button"
               key={o.id}
+              className={hasCardOptions ? "choice-row" : undefined}
               data-player={seat}
-              data-set={c?.set}
               aria-pressed={pos >= 0}
               disabled={!o.enabled || busy}
               onClick={() => pick(updatedSelection(q, chosen, o.id))}
             >
               {seat && !suffix && !karmaMatch && <Emblem seat={seat} />}
-              {c && <img src={`/art/${id}.webp`} alt="" />}
               <span>
                 {(suffix || karmaMatch) && `${name} · `}
                 {label}
-                {c && (
-                  <small className="choice-meta">
-                    <span>
-                      Age {c.value} · {c.color}
-                    </span>
-                    <SetBadge set={c.set} pill />
-                  </small>
-                )}
               </span>
               {pos >= 0 && <b>{pos + 1}</b>}
             </button>
           );
         })}
       </div>
-      <button
-        type="button"
-        className="gold"
-        disabled={busy || chosen.length < q.min || chosen.length > q.max}
-        onClick={() => send(0, chosen)}
-      >
-        {chosen.length === 0 && q.min === 0 ? "Skip" : "Confirm choice"}
-      </button>
+      <div className="choice-actions">
+        <button
+          type="button"
+          className="gold"
+          disabled={busy || chosen.length < q.min || chosen.length > q.max}
+          onClick={() => send(0, chosen)}
+        >
+          {chosen.length === 0 && q.min === 0 ? "Skip" : "Confirm choice"}
+        </button>
+      </div>
     </Modal>
   );
 }
@@ -475,7 +516,7 @@ function Player({
         </div>
         <div className="stats">
           <span data-stat="hand" title="Hand size">
-            <Layers />
+            <Layers aria-hidden="true" />
             {pile(v, "hand", seat).count}
           </span>
           {mine ? (
@@ -485,13 +526,17 @@ function Player({
               onClick={() => show("score")}
               aria-label={`Score: ${points}`}
             >
-              <CircleStar />
-              {points} <span>points</span>
+              <span className="score-badge" aria-hidden="true">
+                <Star fill="currentColor" strokeWidth={1.75} />
+              </span>
+              <b>{points}</b> <span>points</span>
             </button>
           ) : (
             <span data-stat="score" title={`${name}’s score pile is hidden`}>
-              <CircleStar />
-              {score.count} <span>scored</span>
+              <span className="score-badge" aria-hidden="true">
+                <Star fill="currentColor" strokeWidth={1.75} />
+              </span>
+              <b>{score.count}</b> <span>scored</span>
             </span>
           )}
           <button
@@ -500,7 +545,7 @@ function Player({
             title="Achievements"
             onClick={() => show("achievements")}
           >
-            <Trophy />
+            <Trophy aria-hidden="true" />
             {achievementCount(v, seat, c)}/{v.store.target}
           </button>
         </div>
@@ -1032,7 +1077,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                     setCompact(!compact);
                   }}
                 >
-                  <PanelsTopLeft size={15} />
+                  <PanelsTopLeft size={18} />
                   Compact view
                 </button>
               </div>

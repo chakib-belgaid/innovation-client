@@ -59,8 +59,8 @@
   font-weight: 600;
 }
 .special-state svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 .special-list .special p {
   color: #e4e3ed;
@@ -141,12 +141,14 @@
   color: #d5cfc4;
 }
 .lineup svg,
-.choices :where(button[data-player]) svg,
+.choices :where(button[data-player]) > svg,
+.choice-card-origin svg,
 .opponent-tabs svg {
-  height: 17px;
-  width: 17px;
+  height: 20px;
+  width: 20px;
 }
-.choices :where(button[data-player]) svg {
+.choices :where(button[data-player]) > svg,
+.choice-card-origin svg {
   color: var(--player);
 }
 .opponent-tabs {
@@ -181,8 +183,8 @@
   gap: 5px;
 }
 .opponent-tabs span svg {
-  height: 14px;
-  width: 14px;
+  height: 16px;
+  width: 16px;
 }
 @media (max-width: 500px) {
   .lineup {
@@ -204,8 +206,8 @@
   }
   .lineup svg,
   .opponent-tabs svg {
-    height: 14px;
-    width: 14px;
+    height: 16px;
+    width: 16px;
   }
   .opponent-tabs {
     gap: 5px;
@@ -218,8 +220,8 @@
     gap: 3px;
   }
   .opponent-tabs span svg {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
   }
   .seat-picker,
   .opponent-tabs {

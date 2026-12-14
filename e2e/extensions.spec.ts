@@ -141,3 +141,139 @@ test("extension actions use the correct pile and keep secrets face down", async 
   await page.locator(".secret-options button").click();
   expect((await move).postDataJSON().index).toBe(index);
 });
+
+for (const width of [1440, 390]) {
+  test(`Echoes foresee choice shows full card effects, score badge, and larger icons at ${width}px`, async ({
+    page,
+  }) => {
+    const game = position();
+    game.extensions = ["echoes"];
+    const catalog: Catalog = await (await page.request.get("/api/catalog")).json();
+    const candidates = ["E004", "E013"];
+    game.view.piles.push(
+      { zone: "forecast", seat: "you", count: 2, cards: candidates, attrs: {} },
+      { zone: "score", seat: "you", count: 2, cards: ["B001", "B016"], attrs: {} },
+      { zone: "score", seat: "bot", count: 3, attrs: {} },
+    );
+    game.view.pending = { own: true, seat: "you", prompt: "echoes.promote" };
+    game.legalActions = [
+      {
+        type: "answer",
+        choice: {
+          prompt: "echoes.promote",
+          min: 0,
+          max: 1,
+          ordered: false,
+          options: candidates.map((id) => ({ id, enabled: true })),
+        },
+      },
+    ];
+    await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+    await page.route("**/api/move", (route) =>
+      route.fulfill({
+        json: {
+          ...game,
+          streamSeq: game.streamSeq + 1,
+          view: { ...game.view, pending: null },
+          legalActions: [{ type: "draw", age: 1 }],
+        },
+      }),
+    );
+    await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+    await page.goto("/#play");
+    await page.evaluate(() => document.fonts.ready);
+
+    // Choice modal renders full Echoes cards with printed symbols and full effects.
+    const dialog = page.getByRole("dialog", { name: "Foresee a card" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Promote from Forecast");
+    const cards = dialog.locator(".choices.card-choices .choice-card");
+    await expect(cards).toHaveCount(2);
+    for (let i = 0; i < candidates.length; i++) {
+      const id = candidates[i];
+      const card = catalog.cards[id];
+      const option = cards.nth(i);
+      await expect(option.locator(".face.full")).toHaveAttribute("data-set", "echoes");
+      await expect(option.locator(".symbols [data-slot]").first()).toBeVisible();
+      for (const effect of card.effects) {
+        await expect(option.locator(".effects")).toContainText(effect.text);
+      }
+    }
+    await dialog
+      .locator("img")
+      .evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())));
+    await cards.nth(1).click();
+    await expect(cards.nth(1)).toHaveAttribute("aria-pressed", "true");
+    await expect(cards.nth(1).locator(".choice-pick")).toHaveText("Selected");
+    const [top0, top1] = await dialog
+      .locator(".choices.card-choices .choice-card .face.full")
+      .evaluateAll((els) =>
+        els.map(
+          (el) =>
+            el.getBoundingClientRect().top -
+            (el.closest(".choice-card")?.getBoundingClientRect().top ?? 0),
+        ),
+      );
+    expect(Math.abs(top1 - top0)).toBeLessThan(0.5);
+    const dialogLayout = await dialog.evaluate((el) => {
+      const body = el.querySelector(".dialog-body");
+      const actions = el.querySelector(".choice-actions");
+      if (!body || !actions) return null;
+      const bodyRect = body.getBoundingClientRect();
+      const actionsRect = actions.getBoundingClientRect();
+      return {
+        overflowX: body.scrollWidth - body.clientWidth,
+        bottomOvershoot: actionsRect.bottom - bodyRect.bottom,
+      };
+    });
+    expect(dialogLayout).not.toBeNull();
+    expect(dialogLayout?.overflowX).toBeLessThanOrEqual(0);
+    expect(dialogLayout?.bottomOvershoot).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: `.data/echoes-foresee-choice-${width}.png` });
+
+    const move = page.waitForRequest("**/api/move");
+    await dialog.getByRole("button", { name: "Confirm choice" }).click();
+    expect((await move).postDataJSON().selected).toEqual([candidates[1]]);
+    await expect(dialog).toBeHidden();
+
+    // Score badge and scaled icons remain visible and crisp on both player and opponent boards.
+    const myBadge = page.locator('.mine [data-stat="score"] .score-badge');
+    const oppBadge = page.locator('.opponent [data-stat="score"] .score-badge');
+    await expect(myBadge).toBeVisible();
+    await expect(oppBadge).toBeVisible();
+    const metrics = await page.evaluate(() => {
+      const badge = document.querySelector('.mine [data-stat="score"] .score-badge');
+      const totalSymbol = document.querySelector(".mine .totals .symbol");
+      const slotSymbol = document.querySelector(".mine .stacks .symbol");
+      let maxSymbolOverlap = 0;
+      for (const face of document.querySelectorAll(".mine .stacks .face")) {
+        const symbols = Array.from(face.querySelectorAll(".symbols .symbol")).map((el) =>
+          el.getBoundingClientRect(),
+        );
+        for (let i = 0; i < symbols.length; i++) {
+          for (let j = i + 1; j < symbols.length; j++) {
+            const a = symbols[i];
+            const b = symbols[j];
+            const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+            if (!sameRow) continue;
+            const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            if (overlap > maxSymbolOverlap) maxSymbolOverlap = overlap;
+          }
+        }
+      }
+      return {
+        badgeW: badge?.getBoundingClientRect().width ?? 0,
+        totalSymbolW: totalSymbol?.getBoundingClientRect().width ?? 0,
+        slotSymbolW: slotSymbol?.getBoundingClientRect().width ?? 0,
+        maxSymbolOverlap,
+      };
+    });
+    expect(metrics.badgeW).toBeGreaterThanOrEqual(width > 500 ? 23 : 20);
+    expect(metrics.totalSymbolW).toBeGreaterThanOrEqual(width > 500 ? 22 : 18);
+    expect(metrics.slotSymbolW).toBeGreaterThanOrEqual(width > 500 ? 19 : 14);
+    expect(metrics.maxSymbolOverlap).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: `.data/table-icons-${width}.png`, fullPage: true });
+  });
+}
