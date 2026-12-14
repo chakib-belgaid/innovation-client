@@ -11,7 +11,6 @@ import {
   Star,
   Plus,
   ChevronRight,
-  Sparkles,
   Eye,
   UserPlus,
   Landmark,
@@ -60,6 +59,7 @@ import {
   eras,
 } from "./model";
 import { Emblem } from "./players";
+import { Endgame } from "./endgame";
 import { Journal, Entries } from "./journal";
 import { Invites } from "./invite";
 import type { Entry } from "./log";
@@ -1333,21 +1333,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
         />
       )}
       {v.status.finished && !review && (
-        <Modal title={outcome} close={() => reviewGame(true)}>
-          <div className="result">
-            <Sparkles />
-            <h3>{promptName(v.status.reason ?? "Game over")}</h3>
-            <p>
-              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s, c)}`).join(" · ")}
-            </p>
-            <button type="button" className="gold" disabled={busy} onClick={start}>
-              New Game
-            </button>
-            <button type="button" onClick={menu}>
-              Main menu
-            </button>
-          </div>
-        </Modal>
+        <Endgame game={game} busy={busy} start={start} menu={menu} close={() => reviewGame(true)} />
       )}
     </main>
   );

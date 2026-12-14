@@ -12,6 +12,7 @@ import { Table } from "./table";
 import { GameTheme, withViewTransition } from "./theme";
 import "./theme.css";
 import "./table.css";
+import "./endgame.css";
 import "./christmas.css";
 import "./wonder.css";
 

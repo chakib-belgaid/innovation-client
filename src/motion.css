@@ -215,8 +215,36 @@
   .decks .active strong {
     animation: deck-beacon 2.8s ease-in-out infinite alternate;
   }
-  .result > svg {
-    animation: prize 1s ease-out both;
+  .endgame-dialog[data-outcome="win"] .endgame-halo {
+    animation:
+      halo-spin 42s linear infinite,
+      endgame-halo-pulse 5.5s ease-in-out infinite alternate;
+  }
+  .endgame-dialog[data-outcome="win"] .endgame-sunburst {
+    animation: endgame-sunburst-breathe 6.5s ease-in-out infinite alternate;
+  }
+  .endgame-dialog[data-outcome="win"] .endgame-crest {
+    animation:
+      endgame-trophy-pop 0.65s cubic-bezier(0.22, 1.25, 0.36, 1) both,
+      endgame-crest-float 4.8s ease-in-out 0.65s infinite alternate;
+  }
+  .endgame-dialog[data-outcome="win"] .endgame-sparks i {
+    animation: endgame-spark-rise var(--dur, 4.6s) ease-out var(--delay, 0s) infinite;
+  }
+  .endgame-dialog[data-outcome="loss"] .endgame-crest {
+    animation: endgame-defeat-settle 0.6s ease-out both;
+  }
+  .endgame-dialog[data-outcome="loss"] .endgame-eclipse-ring {
+    animation: endgame-eclipse-breathe 7.5s ease-in-out infinite alternate;
+  }
+  .endgame-dialog[data-outcome="loss"] .endgame-embers i {
+    animation: endgame-ember-fall var(--dur, 6.2s) linear var(--delay, 0s) infinite;
+  }
+  .endgame-dialog[data-outcome="draw"] .endgame-crest {
+    animation: endgame-defeat-settle 0.55s ease-out both;
+  }
+  .endgame-dialog[data-outcome="draw"] .endgame-draw-glow {
+    animation: endgame-eclipse-breathe 7s ease-in-out infinite alternate;
   }
   .player[data-active="true"] .player-line h2 svg {
     animation: actor-pulse 2.4s ease-in-out infinite alternate;
@@ -285,6 +313,13 @@
     .fireflies i,
     .snow i,
     .decks .active strong,
+    .endgame-halo,
+    .endgame-sunburst,
+    .endgame-crest,
+    .endgame-sparks i,
+    .endgame-eclipse-ring,
+    .endgame-embers i,
+    .endgame-draw-glow,
     .player[data-active="true"] .player-line h2 svg,
     .turn[data-yours="true"],
     .actions > button.can-claim
@@ -721,17 +756,95 @@
     transform: none;
   }
 }
-@keyframes prize {
+@keyframes endgame-halo-pulse {
+  from {
+    opacity: 0.32;
+  }
+  to {
+    opacity: 0.58;
+  }
+}
+@keyframes endgame-sunburst-breathe {
+  from {
+    opacity: 0.72;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+@keyframes endgame-trophy-pop {
   0% {
     opacity: 0;
-    transform: rotate(-30deg) scale(0.5);
+    transform: scale(0.58) rotate(-12deg);
   }
-  55% {
-    filter: drop-shadow(0 0 14px gold);
-    transform: rotate(8deg) scale(1.25);
+  65% {
+    opacity: 1;
+    transform: scale(1.08) rotate(3deg);
   }
   100% {
     opacity: 1;
-    transform: none;
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes endgame-crest-float {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-4px);
+  }
+}
+@keyframes endgame-spark-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.6);
+  }
+  18% {
+    opacity: 0.92;
+  }
+  80% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift, 10px), -190px, 0) rotate(220deg) scale(0.35);
+  }
+}
+@keyframes endgame-defeat-settle {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes endgame-eclipse-breathe {
+  from {
+    opacity: 0.55;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+}
+@keyframes endgame-ember-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.7);
+  }
+  20% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift, 10px), 195px, 0) scale(0.4);
   }
 }
