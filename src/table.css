@@ -1508,3 +1508,8 @@ button.gold:enabled:hover,
   filter: brightness(1.15);
   border-color: #ffe2ae;
 }
+.toolbar .circle[aria-pressed="true"] {
+  background: linear-gradient(#ffe4aa, #e0ac62);
+  border-color: var(--gold);
+  color: #342331;
+}
