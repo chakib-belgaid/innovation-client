@@ -129,6 +129,7 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
     "/art/christmas-layer-tree.webp",
     "/art/christmas-layer-pines.webp",
     "/art/christmas-layer-moon.webp",
+    "/art/christmas-layer-characters.webp",
   ]) {
     const res = await page.request.get(path);
     expect(res.status()).toBe(200);
@@ -141,6 +142,7 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
   await page.goto("/?sky=22:30");
   await expect(page.locator(".xmas-scene")).toHaveAttribute("data-sky-phase", "night");
   await expect(page.locator(".xmas-moon")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".xmas-characters-art")).toBeVisible();
   await page.waitForTimeout(350);
   await page.screenshot({ path: ".data/xmas-night-desktop.png", fullPage: true });
 
@@ -196,6 +198,8 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
   expect(reducedXmas).toBe(0);
   await expect(page.locator(".xmas-sky")).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".xmas-pines")).toHaveCSS("transition-duration", "0s");
+  await expect(page.locator(".xmas-characters-art")).toHaveCSS("transition-duration", "0s");
+  await expect(page.locator(".xmas-characters-bounce")).toHaveCSS("transition-duration", "0s");
 
   // Capture mobile portrait night and day views for visual inspection.
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -215,6 +219,7 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
     "/art/wonder-layer-mountains.webp",
     "/art/wonder-layer-pagoda.webp",
     "/art/wonder-layer-blossom.webp",
+    "/art/wonder-layer-characters.webp",
   ]) {
     const res = await page.request.get(path);
     expect(res.status()).toBe(200);
@@ -227,6 +232,7 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
   await page.goto("/?sky=22:30");
   await expect(page.locator(".wonder-scene")).toHaveAttribute("data-sky-phase", "night");
   await expect(page.locator(".wonder-moon")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".wonder-characters-art")).toBeVisible();
   await page.waitForTimeout(350);
   await page.screenshot({ path: ".data/wonder-night-desktop.png", fullPage: true });
 
@@ -300,6 +306,8 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
     ".wonder-water-glaze",
     ".wonder-water-sheen",
     ".wonder-lantern-glow",
+    ".wonder-characters-bounce",
+    ".wonder-characters-art",
     ".wonder-blossom-art",
   ]) {
     await expect(page.locator(selector).first()).toHaveCSS("transition-duration", "0s");

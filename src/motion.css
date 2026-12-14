@@ -110,6 +110,9 @@
   .xmas-tree-star {
     animation: xmas-star-glint 4.4s ease-in-out infinite alternate;
   }
+  .xmas-characters-art {
+    animation: characters-breathe 6.2s ease-in-out infinite alternate;
+  }
   .xmas-pines-art {
     animation: xmas-pine-sway 11s ease-in-out infinite alternate;
   }
@@ -155,6 +158,9 @@
   }
   .wonder-lantern-glow {
     animation: xmas-tree-breathe 5.8s ease-in-out infinite alternate;
+  }
+  .wonder-characters-art {
+    animation: characters-breathe 6.4s ease-in-out infinite alternate;
   }
   .wonder-petals i {
     animation: petal-drift linear infinite;
@@ -292,6 +298,7 @@
     .xmas-mountains-art,
     .xmas-tree-glow,
     .xmas-tree-star,
+    .xmas-characters-art,
     .xmas-pines-art,
     .xmas-snow-far i,
     .wonder-stars i,
@@ -304,6 +311,7 @@
     .wonder-koi,
     .koi-tail,
     .wonder-lantern-glow,
+    .wonder-characters-art,
     .wonder-petals i,
     .wonder-blossom-art,
     .astrolabe-halo,
@@ -344,6 +352,8 @@
   .xmas-village-art,
   .xmas-tree-glow,
   .xmas-tree-bounce,
+  .xmas-characters-bounce,
+  .xmas-characters-art,
   .xmas-pines-art,
   .wonder-layer,
   .wonder-sky,
@@ -354,6 +364,8 @@
   .wonder-pagoda-art,
   .wonder-water-glaze,
   .wonder-lantern-glow,
+  .wonder-characters-bounce,
+  .wonder-characters-art,
   .wonder-blossom-art {
     transition: none;
   }
@@ -449,6 +461,14 @@
   }
   to {
     transform: rotate(0.75deg) translate3d(5px, -3px, 0);
+  }
+}
+@keyframes characters-breathe {
+  from {
+    transform: scaleY(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scaleY(1.008) translate3d(0, -1px, 0);
   }
 }
 @keyframes wonder-blossom-sway {

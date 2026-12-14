@@ -155,6 +155,11 @@ export function WonderScene({ className = "" }: { className?: string }) {
             ))}
           </div>
           <div className="wonder-lantern-glow" />
+          <div className="wonder-characters-wrap">
+            <div className="wonder-characters-bounce" />
+            <div className="wonder-characters-shadow" />
+            <div className="wonder-characters-art" />
+          </div>
         </div>
       </div>
 
