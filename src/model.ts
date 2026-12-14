@@ -187,6 +187,8 @@ export type Game = Snapshot & {
   watchLink?: string;
 };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
+/** A finished game to watch back: the opening, then the position after each action. */
+export type Replay = { frames: { view: View; line?: string }[] };
 
 export function pile(v: View, zone: string, seat?: Seat, key?: string): Pile {
   return (

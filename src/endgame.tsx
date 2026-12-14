@@ -4,6 +4,7 @@ import {
   Eye,
   Flame,
   Hash,
+  History,
   House,
   Layers,
   RotateCcw,
@@ -26,6 +27,8 @@ type EndgameProps = {
   start: () => void;
   menu: () => void;
   close: () => void;
+  /** Watches the game back move by move; players only. */
+  watchBack?: () => void;
 };
 
 type SparkSeed = {
@@ -113,7 +116,7 @@ function highlightIcon(id: "top-scorer" | "most-dogmas" | "largest-board" | "dom
   }
 }
 
-export function Endgame({ game, busy, start, menu, close }: EndgameProps) {
+export function Endgame({ game, busy, start, menu, close, watchBack }: EndgameProps) {
   const catalog = useCards();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -493,11 +496,17 @@ export function Endgame({ game, busy, start, menu, close }: EndgameProps) {
         )}
       </div>
 
-      <footer className="endgame-footer">
+      <footer className="endgame-footer" data-buttons={watchBack ? 4 : 3}>
         <button type="button" className="gold" disabled={busy} onClick={start}>
           <RotateCcw aria-hidden="true" />
           New Game
         </button>
+        {watchBack && (
+          <button type="button" className="endgame-secondary" disabled={busy} onClick={watchBack}>
+            <History aria-hidden="true" />
+            Watch replay
+          </button>
+        )}
         <button type="button" className="endgame-secondary" onClick={close}>
           <Eye aria-hidden="true" />
           Inspect board

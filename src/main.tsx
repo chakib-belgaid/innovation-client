@@ -6,6 +6,7 @@ import {
   type GameRules,
   type Catalog,
   type Extension,
+  type Replay,
   type Seat,
   botTurn,
   shared as social,
@@ -13,10 +14,10 @@ import {
 import { JoinGame, WatchGame, inviteFromLink, watchFromLink } from "./invite";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
-import { type Entry, appendLog, catchUp, restoreLog } from "./log";
+import { type Entry, appendLog, catchUp, describeMoves, restoreLog } from "./log";
 import { useMoveEffects } from "./motion";
 import { NewGame } from "./setup";
-import { Table } from "./table";
+import { type ReplayControls, Table } from "./table";
 import { GameTheme, withViewTransition } from "./theme";
 import "./theme.css";
 import "./table.css";
@@ -43,11 +44,49 @@ async function request<T>(route: string, data?: unknown): Promise<T> {
   if (!response.ok) throw new Failure(json.message ?? "The game could not be loaded.", response.status);
   return json;
 }
+/** A finished game being watched back: every position, the log at each, and where we are. */
+type Watchback = { frames: Game[]; logs: Entry[][]; at: number; playing: boolean };
+
+/** Lays each position out like the finished table, with nothing left to play. */
+function watchback(game: Game, { frames }: Replay, catalog: Catalog): Watchback {
+  const games = frames.map(
+    ({ view, line }, i): Game => ({
+      ...game,
+      view,
+      version: i,
+      streamSeq: i,
+      moves: i,
+      legalActions: [],
+      resolution: null,
+      history: line ? [line] : [],
+      summary: undefined,
+      lastChoice: undefined,
+      invites: undefined,
+      watchLink: undefined,
+    }),
+  );
+  const logs: Entry[][] = [[]];
+  for (let i = 1; i < games.length; i++) {
+    // As at the live table, the opening log restarts once every opening card is chosen.
+    const previous = games[i - 1].view.store.turn.phase === "setup" ? [] : logs[i - 1];
+    logs.push([...describeMoves(games[i - 1], games[i], catalog), ...previous]);
+  }
+  // Opening cards are chosen in secret, so the game is watched from the moment they are all down.
+  const start = Math.max(
+    0,
+    games.findIndex((g) => g.view.store.turn.phase !== "setup"),
+  );
+  return { frames: games.slice(start), logs: logs.slice(start), at: 0, playing: true };
+}
+
 function App() {
   const [catalog, load] = useState<Catalog | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [game, setGame] = useState<Game | null>(null);
-  const prepareEffects = useMoveEffects(game, entries, catalog);
+  const [back, setBack] = useState<Watchback | null>(null);
+  const shown = back ? back.frames[back.at] : game;
+  const shownEntries = back ? back.logs[back.at] : entries;
+  const prepareEffects = useMoveEffects(shown, shownEntries, catalog);
   const [busy, working] = useState(true);
   const [error, fail] = useState("");
   const [screen, navigate] = useState<"library" | "guide" | "new" | null>(null);
@@ -117,6 +156,11 @@ function App() {
     setGame(next);
     return next;
   }, [catalog, prepareEffects]);
+  // Watching back belongs to one finished table: leave it when the table changes or closes.
+  const tableId = game?.view.matchId;
+  useEffect(() => {
+    setBack((b) => (b && b.frames[0]?.view.matchId !== tableId ? null : b));
+  }, [tableId]);
   // A spectator hears every move; a player only needs to when other people share the table.
   const live = !!game && (!!game.spectator || social(game));
   const matchId = game?.view.matchId;
@@ -283,6 +327,68 @@ function App() {
     const timer = setTimeout(() => void send(-1), quick ? 60 : 740);
     return () => clearTimeout(timer);
   }, [game, busy, table, error, screen, send, watching, paused, fast]);
+  async function watchBack() {
+    if (!game || !catalog || busy) return;
+    working(true);
+    try {
+      setBack(watchback(game, await request<Replay>("replay"), catalog));
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      working(false);
+    }
+  }
+  /** Moves the replay to a position. Only a single step forward is animated, as at the table. */
+  const goTo = useCallback(
+    (at: number, playing: boolean) => {
+      if (!back) return;
+      const next = Math.max(0, Math.min(back.frames.length - 1, at));
+      if (next === back.at + 1) prepareEffects(back.frames[back.at]);
+      setBack({ ...back, at: next, playing: playing && next < back.frames.length - 1 });
+    },
+    [back, prepareEffects],
+  );
+  useEffect(() => {
+    if (!back?.playing) return;
+    const quick = fast || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = setTimeout(() => goTo(back.at + 1, true), quick ? 250 : 1100);
+    return () => clearTimeout(timer);
+  }, [back, fast, goTo]);
+  useEffect(() => {
+    if (!back) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.altKey || event.metaKey || event.ctrlKey)
+        return;
+      if (event.key === "ArrowRight") goTo(back.at + 1, false);
+      else if (event.key === "ArrowLeft") goTo(back.at - 1, false);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [back, goTo]);
+  const replay: ReplayControls | undefined = back
+    ? {
+        at: back.at,
+        total: back.frames.length - 1,
+        playing: back.playing,
+        fast,
+        first: () => goTo(0, false),
+        previous: () => goTo(back.at - 1, false),
+        // Playing from the last move starts over.
+        play: () =>
+          back.playing
+            ? setBack({ ...back, playing: false })
+            : goTo(back.at === back.frames.length - 1 ? 0 : back.at, true),
+        next: () => goTo(back.at + 1, false),
+        speed: () => {
+          localStorage.setItem("botPace", fast ? "normal" : "fast");
+          setFast(!fast);
+        },
+        seek: (at) => goTo(at, false),
+        exit: () => setBack(null),
+      }
+    : undefined;
   const shared = {
     busy,
     start: () => navigate("new"),
@@ -292,16 +398,21 @@ function App() {
   return (
     <Cards value={catalog}>
       {catalog &&
-        (game && table ? (
+        (game && shown && table ? (
           <Table
             key={game.view.matchId}
             {...shared}
-            game={game}
-            entries={entries}
+            game={shown}
+            entries={shownEntries}
             send={send}
             fill={fill}
-            menu={() => open(false)}
-            autopilot={autopilot}
+            menu={() => {
+              setBack(null);
+              open(false);
+            }}
+            autopilot={back ? undefined : autopilot}
+            replay={replay}
+            watchBack={game.view.status.finished && !game.spectator ? watchBack : undefined}
           />
         ) : (
           <Menu {...shared} game={game} resume={() => open(true)} />

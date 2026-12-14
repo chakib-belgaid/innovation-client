@@ -11,6 +11,7 @@ import {
   type GameRules,
   type MatchSummary,
   type Player,
+  type Replay,
   type SeatActionCounts,
   type SeatSummary,
   type Snapshot,
@@ -197,8 +198,7 @@ export class Problem extends Error {
 }
 
 // History is stored with seat references so every player reads it from their own seat.
-function describe(action: Action, view: Snapshot["view"], catalog: Catalog) {
-  const seat = view.viewer;
+function describe(action: Action, view: Snapshot["view"], catalog: Catalog, seat = view.viewer) {
   const name = `@${seat}`;
   switch (action.type) {
     case "initial_meld":
@@ -581,6 +581,14 @@ export function matches(
     if (kind === "bot") return { name: playerName[row.seat], kind };
     return { name: row.name ?? `Friend ${seatOrder.indexOf(row.seat)}`, kind };
   }
+  /** Replaces the seat references in a history line with names from the viewer's seat. */
+  function named(line: string, players: Partial<Record<Seat, Player>>, viewer: Seat | null) {
+    return line
+      .replace(/@(you|bot2|bot3|bot)’s\b/g, (ref, seat: Seat) =>
+        seat === viewer ? "your" : `${players[seat]?.name ?? ref}’s`,
+      )
+      .replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref);
+  }
   /** The host's spectator link, made the first time the host's table is read. */
   function watchLink(match: MatchRow) {
     let token = match.watch;
@@ -604,13 +612,7 @@ export function matches(
   ): Game {
     const rows = seatsOf.all(match.matchId);
     const players = Object.fromEntries(rows.map((row) => [row.seat, display(row, viewer)]));
-    const history = (JSON.parse(match.history) as string[]).map((line) =>
-      line
-        .replace(/@(you|bot2|bot3|bot)’s\b/g, (ref, seat: Seat) =>
-          seat === viewer ? "your" : `${players[seat]?.name ?? ref}’s`,
-        )
-        .replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref),
-    );
+    const history = (JSON.parse(match.history) as string[]).map((line) => named(line, players, viewer));
     // On autopilot the viewer's own seat is a bot: this browser watches and advances it like any other.
     const watching = viewer === null || players[viewer]?.kind === "bot";
     const game: Game = {
@@ -971,5 +973,43 @@ export function matches(
       return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated, summary);
     });
   }
-  return { start, state, join, fill, move, watch, spectate: spectateByLink, close: () => db.close() };
+  /**
+   * A finished table seen from this browser's seat, one position per action, to watch it back.
+   * Each position after the opening names the action that led to it.
+   */
+  async function replay(key: string): Promise<Replay> {
+    const player = findPlayer.get(key);
+    const match = player && findMatch.get(player.matchId);
+    if (!player || !match || match.closed) throw new Problem("There is no game to watch back.", 404);
+    const token = JSON.parse(match.tokens)[player.seat];
+    let frames: { seat: Seat | null; action: Action | null; view: Snapshot["view"] }[];
+    try {
+      ({ frames } = await engine<{ frames: typeof frames }>(`/${match.matchId}/replay/frames`, token));
+    } catch (err) {
+      if (err instanceof Problem && err.code === "MATCH_NOT_FINISHED")
+        throw new Problem("Finish the game to watch it back.", 409);
+      throw err;
+    }
+    const players = Object.fromEntries(
+      seatsOf.all(match.matchId).map((row) => [row.seat, display(row, player.seat)]),
+    );
+    return {
+      frames: frames.map(({ seat, action, view }, i) => {
+        const line = seat && action && i > 0 && describe(action, frames[i - 1].view, catalog, seat);
+        return line ? { view, line: named(line, players, player.seat) } : { view };
+      }),
+    };
+  }
+
+  return {
+    start,
+    state,
+    join,
+    fill,
+    move,
+    watch,
+    replay,
+    spectate: spectateByLink,
+    close: () => db.close(),
+  };
 }
