@@ -284,10 +284,7 @@ test("post-game summary stays absent while live, reveals cached exact scores on 
       expect(game.view.piles.find((p) => p.zone === "score" && p.seat === "bot")?.cards).toBeUndefined();
     }
 
-    // Simulate a transient failure fetching the human seat during the finishing bot move's finalization.
-    // Bot makes draw #10 (finishing the match); inject a transient failure on bot seat for a second match,
-    // or fail 'you' during finish? Wait: when automated=true, move() calls state("hero") after finalizeSummary.
-    // Let's test transient failure cleanly on a 2nd match where human makes draw #10 and bot fails transiently!
+    // Draw #10 finishes the match; server populates exact post-game scores without mutating game.view.
     const finished = await scoredApi.move("hero", play(game, -1));
     expect(finished.view.status.finished).toBe(true);
     // game.view must remain unmutated (opponent score cards stay hidden in view).

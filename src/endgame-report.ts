@@ -247,6 +247,7 @@ function sumActions(a: SeatActionCounts): number {
 function seatAchievementBreakdown(view: View, seat: Seat, catalog: Catalog): AchievementBreakdown {
   const standardAges: number[] = [];
   for (const p of achievements(view, seat)) {
+    if (p.key === undefined || p.key.trim() === "") continue;
     const age = Number(p.key);
     if (Number.isFinite(age)) {
       for (let i = 0; i < p.count; i++) standardAges.push(age);
