@@ -234,7 +234,7 @@ export function matches(
     });
     const result = await response.json();
     if (!response.ok) {
-      const code = typeof result.error?.code === "string" ? result.error.code : undefined;
+      const code = typeof result?.error?.code === "string" ? result.error.code : undefined;
       throw new Problem(
         `Engine rejected the request (${code ?? response.status}).`,
         response.status,
@@ -352,8 +352,12 @@ export function matches(
     notify(matchId);
   }
 
+  // Engine tokens are stored server-side per match, so UNAUTHORIZED means engine.sqlite lost the match.
   function isStaleEngineError(err: unknown): err is Problem {
-    return err instanceof Problem && (err.code === "RULESET_MISMATCH" || err.code === "MATCH_NOT_FOUND");
+    return (
+      err instanceof Problem &&
+      (err.code === "RULESET_MISMATCH" || err.code === "MATCH_NOT_FOUND" || err.code === "UNAUTHORIZED")
+    );
   }
 
   async function state(key: string): Promise<Game | null> {
@@ -379,6 +383,8 @@ export function matches(
       throw new Problem("This invite link is not valid. Ask the host to send it again.", 404);
     if (match.closed) throw new Problem("The host has closed this table.", 410);
     return serial(match.matchId, async () => {
+      if (findMatch.get(match.matchId)?.closed)
+        throw new Problem("The host has closed this table.", 410);
       const current = seatsOf.all(match.matchId);
       const mine = current.find((s) => s.owner === key);
       if (mine && mine.seat !== seat.seat)
@@ -448,7 +454,9 @@ export function matches(
     );
     if (change.changes !== 1) throw new Problem("This seat is no longer open.");
     notify(player.matchId);
-    return (await state(key)) as Game;
+    const loaded = await state(key);
+    if (!loaded) throw new Problem("This table expired after a rules update. Start a new game.", 410);
+    return loaded;
   }
 
   async function move(key: string, play: Play) {

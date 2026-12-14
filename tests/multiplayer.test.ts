@@ -177,28 +177,41 @@ test("each view counts the moves made at the table, so a browser can tell it mis
   expect(((await api.state("host")) as Game).moves).toBe(3);
 });
 
-test("stale matches with RULESET_MISMATCH or MATCH_NOT_FOUND retire cleanly instead of blocking the menu", async () => {
+test("stale matches with RULESET_MISMATCH, MATCH_NOT_FOUND or UNAUTHORIZED retire cleanly instead of blocking the menu", async () => {
   const host = await api.start("stale-host", [], 2, 1, "Chakib");
   const invite = token(host, "bot");
+  let notices = 0;
+  const unwatch = api.watch("stale-host", () => notices++);
 
-  // Unrelated 500 error still surfaces and does not retire the match.
+  // Unrelated 500 error still surfaces through both state() and join(), and does not retire the match.
   engine.setFailure(host.view.matchId, { status: 500, code: "INTERNAL_ERROR" });
   await expect(api.state("stale-host")).rejects.toThrow("INTERNAL_ERROR");
+  await expect(api.join("late-friend", invite, "Mia")).rejects.toThrow("INTERNAL_ERROR");
   engine.setFailure(host.view.matchId, null);
   expect((await api.state("stale-host"))?.view.matchId).toBe(host.view.matchId);
+  expect(notices).toBe(0);
 
-  // RULESET_MISMATCH retires the table so state() returns null and stale invites return 410.
+  // RULESET_MISMATCH retires the table, notifies watchers, returns null on state(), and 410 on stale invites.
   engine.setFailure(host.view.matchId, { status: 500, code: "RULESET_MISMATCH" });
   expect(await api.state("stale-host")).toBeNull();
+  expect(notices).toBe(1);
+  unwatch();
   engine.setFailure(host.view.matchId, null);
   expect(await api.state("stale-host")).toBeNull();
   await expect(api.join("late-friend", invite, "Mia")).rejects.toMatchObject({ status: 410 });
 
-  // Same for an invite arriving first when the engine rejects with MATCH_NOT_FOUND.
+  // MATCH_NOT_FOUND on an incoming invite retires the table with HTTP 410.
   const host2 = await api.start("stale-host-2", [], 2, 1, "Chakib");
   const invite2 = token(host2, "bot");
   engine.setFailure(host2.view.matchId, { status: 404, code: "MATCH_NOT_FOUND" });
   await expect(api.join("late-friend-2", invite2, "Mia")).rejects.toMatchObject({ status: 410 });
   engine.setFailure(host2.view.matchId, null);
   expect(await api.state("stale-host-2")).toBeNull();
+
+  // UNAUTHORIZED (wiped engine DB) retires cleanly in both state() and fill().
+  const host3 = await api.start("stale-host-3", [], 2, 1, "Chakib");
+  engine.setFailure(host3.view.matchId, { status: 401, code: "UNAUTHORIZED" });
+  await expect(api.fill("stale-host-3", "bot")).rejects.toMatchObject({ status: 410 });
+  engine.setFailure(host3.view.matchId, null);
+  expect(await api.state("stale-host-3")).toBeNull();
 });
