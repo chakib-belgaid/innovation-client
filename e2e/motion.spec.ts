@@ -143,7 +143,20 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
   await expect(page.locator(".xmas-scene")).toHaveAttribute("data-sky-phase", "night");
   await expect(page.locator(".xmas-moon")).toHaveCSS("opacity", "1");
   await expect(page.locator(".xmas-characters-art")).toBeVisible();
+  const xmasCharAnims = await page.locator(".xmas-characters-art").evaluate((el) =>
+    el
+      .getAnimations()
+      .filter((a): a is CSSAnimation => a instanceof CSSAnimation && a.playState === "running")
+      .map((a) => a.animationName),
+  );
+  expect(xmasCharAnims).toContain("characters-breathe");
   await page.waitForTimeout(350);
+  const xmasDesktopChars = await page.locator(".xmas-characters-wrap").boundingBox();
+  const xmasDesktopNav = await page.locator(".title-block nav").boundingBox();
+  expect(xmasDesktopChars && xmasDesktopNav).toBeTruthy();
+  if (xmasDesktopChars && xmasDesktopNav) {
+    expect(xmasDesktopChars.x).toBeGreaterThan(xmasDesktopNav.x + xmasDesktopNav.width);
+  }
   await page.screenshot({ path: ".data/xmas-night-desktop.png", fullPage: true });
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -201,12 +214,21 @@ test("layered Christmas scene responds to time of day, parallax, pause, and redu
   await expect(page.locator(".xmas-characters-art")).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".xmas-characters-bounce")).toHaveCSS("transition-duration", "0s");
 
-  // Capture mobile portrait night and day views for visual inspection.
+  // Capture mobile portrait night, dusk, and day views for visual inspection.
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?sky=22:30");
   await page.waitForTimeout(350);
+  const xmasMobileChars = await page.locator(".xmas-characters-wrap").boundingBox();
+  const xmasMobileHalo = await page.locator(".astrolabe-halo").boundingBox();
+  expect(xmasMobileChars && xmasMobileHalo).toBeTruthy();
+  if (xmasMobileChars && xmasMobileHalo) {
+    expect(xmasMobileChars.y + xmasMobileChars.height).toBeLessThanOrEqual(xmasMobileHalo.y + 2);
+  }
   await page.screenshot({ path: ".data/xmas-night-mobile.png", fullPage: true });
+  await page.goto(`/?sky=${duskParam}`);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: ".data/xmas-dusk-mobile.png", fullPage: true });
   await page.goto("/?sky=12:15");
   await page.waitForTimeout(350);
   await page.screenshot({ path: ".data/xmas-day-mobile.png", fullPage: true });
@@ -233,7 +255,22 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
   await expect(page.locator(".wonder-scene")).toHaveAttribute("data-sky-phase", "night");
   await expect(page.locator(".wonder-moon")).toHaveCSS("opacity", "1");
   await expect(page.locator(".wonder-characters-art")).toBeVisible();
+  const wonderCharAnims = await page.locator(".wonder-characters-art").evaluate((el) =>
+    el
+      .getAnimations()
+      .filter((a): a is CSSAnimation => a instanceof CSSAnimation && a.playState === "running")
+      .map((a) => a.animationName),
+  );
+  expect(wonderCharAnims).toContain("characters-breathe");
   await page.waitForTimeout(350);
+  const wonderDesktopChars = await page.locator(".wonder-characters-wrap").boundingBox();
+  const wonderDesktopNav = await page.locator(".title-block nav").boundingBox();
+  const wonderDesktopScenes = await page.locator(".scenes").boundingBox();
+  expect(wonderDesktopChars && wonderDesktopNav && wonderDesktopScenes).toBeTruthy();
+  if (wonderDesktopChars && wonderDesktopNav && wonderDesktopScenes) {
+    expect(wonderDesktopChars.x).toBeGreaterThan(wonderDesktopNav.x + wonderDesktopNav.width);
+    expect(wonderDesktopChars.y + wonderDesktopChars.height).toBeLessThan(wonderDesktopScenes.y);
+  }
   await page.screenshot({ path: ".data/wonder-night-desktop.png", fullPage: true });
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -318,6 +355,12 @@ test("layered Classic Wonder scene responds to time of day, parallax, carousel s
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/?sky=${duskParam}`);
   await page.waitForTimeout(350);
+  const wonderMobileChars = await page.locator(".wonder-characters-wrap").boundingBox();
+  const wonderMobileHalo = await page.locator(".astrolabe-halo").boundingBox();
+  expect(wonderMobileChars && wonderMobileHalo).toBeTruthy();
+  if (wonderMobileChars && wonderMobileHalo) {
+    expect(wonderMobileChars.y + wonderMobileChars.height).toBeLessThanOrEqual(wonderMobileHalo.y + 2);
+  }
   await page.screenshot({ path: ".data/wonder-dusk-mobile.png", fullPage: true });
   await page.goto("/?sky=22:30");
   await page.waitForTimeout(350);

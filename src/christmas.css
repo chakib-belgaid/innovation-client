@@ -522,17 +522,17 @@
 @media (max-width: 760px) and (orientation: portrait) {
   .xmas-scene {
     bottom: auto;
-    height: 62%;
+    height: 52%;
   }
   .xmas-sun {
     left: calc(64% + (var(--sun-x, 58%) - 58%) * 0.45);
     top: calc(18% + var(--sun-y, 20%) * 0.45);
-    width: 68px;
+    width: 60px;
   }
   .xmas-moon {
     left: calc(64% + (var(--moon-x, 58%) - 58%) * 0.45);
     top: calc(18% + var(--moon-y, 20%) * 0.45);
-    width: 56px;
+    width: 50px;
   }
   .xmas-mountains-art {
     background-position: 56% 58%;
@@ -542,18 +542,18 @@
     transform: translateX(-74%);
   }
   .xmas-characters-wrap {
-    left: 56.5%;
-    bottom: 20%;
-    width: 15%;
+    left: 55.5%;
+    bottom: 22.2%;
+    width: 12.2%;
   }
   .xmas-pines {
-    inset: -24px 0 -24px -170px;
+    inset: -24px 0 -24px -185px;
   }
   .xmas-pines-art {
     background-position: left bottom;
   }
   [data-theme="christmas"] .shade {
-    background: linear-gradient(#061c1a99 0%, transparent 14% 38%, #061c1ab3 52%, #061c1a 63%);
+    background: linear-gradient(#061c1a99 0%, transparent 14% 34%, #061c1ab3 45%, #061c1a 54%);
   }
   [data-theme="christmas"] .title-block {
     padding-bottom: max(42px, 8svh);
