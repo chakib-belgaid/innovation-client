@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanName, matches } from "../server/matches";
-import type { Catalog, Game } from "../src/model";
+import type { Catalog, Game, Seat } from "../src/model";
 import { fakeEngine } from "./fakeEngine";
 
 const engine = fakeEngine();
@@ -472,4 +472,275 @@ test("concurrent state() racing with the finishing move preserves the final acti
     engine.setBeforeResponse(null);
     raceApi.close();
   }
+});
+
+test("migrated matches backfill action counts from persisted history for completed, resumed, and legacy saves", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "innovation-migrate-"));
+  const dbPath = join(dir, "sessions.sqlite");
+  const legacyDbPath = join(dir, "legacy.sqlite");
+  try {
+    const createEngineMatch = async (finishMoves: number) => {
+      const created = await fetch(`${engine.url}/matches`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seats: ["you", "bot"], plugins: ["base"] }),
+      }).then((r) => r.json() as Promise<{ matchId: string; joinCodes: Record<Seat, string> }>);
+      const tokens: Record<string, string> = {};
+      for (const s of ["you", "bot"] as Seat[]) {
+        const joined = await fetch(`${engine.url}/matches/${created.matchId}/join`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ joinCode: created.joinCodes[s] }),
+        }).then((r) => r.json() as Promise<{ token: string }>);
+        tokens[s] = joined.token;
+      }
+      for (let i = 0; i < finishMoves; i++) {
+        const s = i % 2 === 0 ? "you" : "bot";
+        const snap = await fetch(`${engine.url}/matches/${created.matchId}`, {
+          headers: { Authorization: `Bearer ${tokens[s]}` },
+        }).then((r) => r.json() as Promise<Game>);
+        await fetch(`${engine.url}/matches/${created.matchId}/commands`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens[s]}` },
+          body: JSON.stringify({
+            expectedVersion: snap.version,
+            action: snap.legalActions[0],
+            commandId: crypto.randomUUID(),
+          }),
+        });
+      }
+      return { matchId: created.matchId, tokens };
+    };
+
+    const mCompleted = await createEngineMatch(10);
+    const mResumed = await createEngineMatch(8);
+    const mLegacy = await createEngineMatch(10);
+
+    // Pre-v0.10 schema SQLite file (no stats/startedAt/finishedAt columns).
+    const preDb = new Database(dbPath, { create: true });
+    preDb.run(
+      "CREATE TABLE matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0)",
+    );
+    preDb.run(
+      "CREATE TABLE seats (matchId TEXT NOT NULL, seat TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT, invite TEXT UNIQUE, name TEXT, PRIMARY KEY (matchId, seat))",
+    );
+    preDb.run("CREATE TABLE players (key TEXT PRIMARY KEY, matchId TEXT NOT NULL, seat TEXT NOT NULL)");
+
+    const completedHistory = [
+      "@bot claimed Age 1.",
+      "@you activated Writing.",
+      "@bot melded Archery.",
+      "@you drew a card.",
+      "@bot drew a card.",
+      "@you chose an opening card.",
+    ];
+    const resumedHistory = [
+      "@bot activated Writing.",
+      "@you melded Archery.",
+      "@bot drew a card.",
+      "@you drew a card.",
+    ];
+
+    for (const [m, key, hist, mv] of [
+      [mCompleted, "mig-done", completedHistory, 6],
+      [mResumed, "mig-resume", resumedHistory, 4],
+    ] as const) {
+      preDb.run(
+        "INSERT INTO matches (matchId, tokens, history, extensions, closed, moves) VALUES (?,?,?,?,0,?)",
+        [m.matchId, JSON.stringify(m.tokens), JSON.stringify(hist), "[]", mv],
+      );
+      preDb.run("INSERT INTO seats (matchId, seat, kind, owner) VALUES (?,?,?,?)", [
+        m.matchId,
+        "you",
+        "human",
+        key,
+      ]);
+      preDb.run("INSERT INTO seats (matchId, seat, kind, owner) VALUES (?,?,?,?)", [
+        m.matchId,
+        "bot",
+        "bot",
+        null,
+      ]);
+      preDb.run("INSERT INTO players (key, matchId, seat) VALUES (?,?,?)", [key, m.matchId, "you"]);
+    }
+    preDb.close();
+
+    // Opening matches() migrates schema and backfills stats.actions from persisted history.
+    const migratedApi = matches(engine.url, dbPath, catalog);
+    try {
+      // A. Already-completed pre-upgrade match reports backfilled action counts (not all zeros).
+      const completedState = (await migratedApi.state("mig-done")) as Game;
+      expect(completedState.view.status.finished).toBe(true);
+      expect(completedState.summary?.seats.you?.actions).toEqual({
+        draws: 1,
+        melds: 0,
+        dogmas: 1,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+      expect(completedState.summary?.seats.bot?.actions).toEqual({
+        draws: 1,
+        melds: 1,
+        dogmas: 0,
+        achieves: 1,
+        showcases: 0,
+        decrees: 0,
+      });
+
+      // B. Resumed pre-upgrade match adds post-upgrade moves onto backfilled pre-upgrade counts without double-counting.
+      let resumed = (await migratedApi.state("mig-resume")) as Game;
+      expect(resumed.view.status.finished).toBe(false);
+      resumed = await migratedApi.move("mig-resume", play(resumed, 0)); // you draws (+1)
+      resumed = await migratedApi.move("mig-resume", play(resumed, -1)); // bot draws (+1) and finishes
+      expect(resumed.view.status.finished).toBe(true);
+      expect(resumed.summary?.seats.you?.actions).toEqual({
+        draws: 2,
+        melds: 1,
+        dogmas: 0,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+      expect(resumed.summary?.seats.bot?.actions).toEqual({
+        draws: 2,
+        melds: 0,
+        dogmas: 1,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+    } finally {
+      migratedApi.close();
+    }
+
+    // C. Row that already had stats='{}' (or finalized without actions) also backfills lazily on read.
+    const lazyDb = new Database(dbPath);
+    lazyDb.run("UPDATE matches SET stats=? WHERE matchId=?", [
+      JSON.stringify({ finalized: true, scores: { you: { points: 5, scoreCards: 2, bonusPoints: 0 } } }),
+      mCompleted.matchId,
+    ]);
+    lazyDb.close();
+    const lazyApi = matches(engine.url, dbPath, catalog);
+    try {
+      const reloaded = (await lazyApi.state("mig-done")) as Game;
+      expect(reloaded.summary?.seats.you?.actions.dogmas).toBe(1);
+      expect(reloaded.summary?.seats.bot?.actions.achieves).toBe(1);
+    } finally {
+      lazyApi.close();
+    }
+
+    // D. Legacy single-player `games` table with "You"/"Atlas" names backfills accurately on migration.
+    const legacyDb = new Database(legacyDbPath, { create: true });
+    legacyDb.run(
+      "CREATE TABLE games (key TEXT PRIMARY KEY, matchId TEXT, you TEXT, bot TEXT, history TEXT)",
+    );
+    legacyDb.run("INSERT INTO games VALUES (?,?,?,?,?)", [
+      "legacy-hero",
+      mLegacy.matchId,
+      mLegacy.tokens.you,
+      mLegacy.tokens.bot,
+      JSON.stringify(["Atlas activated Writing.", "You melded Archery.", "You drew a card."]),
+    ]);
+    legacyDb.close();
+    const legacyApi = matches(engine.url, legacyDbPath, catalog);
+    try {
+      const state = (await legacyApi.state("legacy-hero")) as Game;
+      expect(state.summary?.seats.you?.actions).toEqual({
+        draws: 1,
+        melds: 1,
+        dogmas: 0,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+      expect(state.summary?.seats.bot?.actions).toEqual({
+        draws: 0,
+        melds: 0,
+        dogmas: 1,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+    } finally {
+      legacyApi.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("lastChoice records skipped vs confirmed answers without option IDs and clears on non-answer moves", async () => {
+  let host = await api.start("choice-host", [], 2, 0);
+
+  // 1. Parley avoid-demand skipped ([]): skipped=true.
+  engine.setPending(host.view.matchId, {
+    seat: "you",
+    prompt: "base.parley_avoid_demand:B001",
+    options: ["B018"],
+    min: 0,
+    max: 1,
+  });
+  host = (await api.state("choice-host")) as Game;
+  host = await api.move("choice-host", {
+    matchId: host.view.matchId,
+    seq: host.streamSeq,
+    index: 0,
+    selected: [],
+  });
+  expect(host.lastChoice).toEqual({
+    moves: 1,
+    seat: "you",
+    prompt: "base.parley_avoid_demand:B001",
+    skipped: true,
+  });
+
+  // 2. Foreseen dogma declined ("no"): skipped=true.
+  engine.setPending(host.view.matchId, {
+    seat: "you",
+    prompt: "echoes.foreseen_dogma:E036",
+    options: ["yes", "no"],
+    min: 1,
+    max: 1,
+  });
+  host = (await api.state("choice-host")) as Game;
+  host = await api.move("choice-host", {
+    matchId: host.view.matchId,
+    seq: host.streamSeq,
+    index: 0,
+    selected: ["no"],
+  });
+  expect(host.lastChoice).toEqual({
+    moves: 2,
+    seat: "you",
+    prompt: "echoes.foreseen_dogma:E036",
+    skipped: true,
+  });
+
+  // 3. Parley share paid (["B018"]): skipped=false, and no card/option ID leaked.
+  engine.setPending(host.view.matchId, {
+    seat: "you",
+    prompt: "base.parley_share:B012",
+    options: ["B018"],
+    min: 0,
+    max: 1,
+  });
+  host = (await api.state("choice-host")) as Game;
+  host = await api.move("choice-host", {
+    matchId: host.view.matchId,
+    seq: host.streamSeq,
+    index: 0,
+    selected: ["B018"],
+  });
+  expect(host.lastChoice).toEqual({
+    moves: 3,
+    seat: "you",
+    prompt: "base.parley_share:B012",
+    skipped: false,
+  });
+  expect(JSON.stringify(host.lastChoice)).not.toContain("B018");
+
+  // 4. Subsequent non-answer move clears lastChoice.
+  host = await api.move("choice-host", play(host));
+  expect(host.lastChoice).toBeUndefined();
 });

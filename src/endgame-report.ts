@@ -17,8 +17,8 @@ import {
   nameOf,
   pile,
   promptName,
+  scorePoints,
   seatOrder,
-  yourPoints,
 } from "./model";
 
 export type OutcomeKind = "win" | "loss" | "draw";
@@ -135,6 +135,7 @@ export function formatVictoryReason(
     normalized === "score" ||
     normalized === "highest_score" ||
     normalized === "score_tiebreaker" ||
+    normalized === "deck_exhaustion" ||
     normalized === "deck_exhausted" ||
     normalized === "deck_empty" ||
     normalized === "draw_beyond_11"
@@ -286,11 +287,7 @@ export function buildEndgameReport(game: Game, catalog: Catalog): EndgameReport 
     const isWinner = (v.status.winners ?? []).includes(seat);
     const eliminated = Boolean(v.store.eliminated?.includes(seat));
     const points =
-      typeof summarySeat?.points === "number"
-        ? summarySeat.points
-        : isViewer
-          ? yourPoints(v, catalog)
-          : null;
+      typeof summarySeat?.points === "number" ? summarySeat.points : scorePoints(v, seat, catalog);
     const scoreCards = summarySeat?.scoreCards ?? pile(v, "score", seat).count;
     const bonus = summarySeat?.bonusPoints ?? bonusPoints(v, seat, catalog);
     const actions: SeatActionCounts = summarySeat?.actions
@@ -347,10 +344,16 @@ export function buildEndgameReport(game: Game, catalog: Catalog): EndgameReport 
   const scoreValue = (s: Omit<PlayerStanding, "rank">) =>
     allHavePoints ? (s.points as number) : s.scoreCards;
 
+  const scoreDecided =
+    v.status.reason === "deck_exhaustion" ||
+    v.status.reason === "deck_exhausted" ||
+    v.status.reason === "score" ||
+    v.status.reason === "highest_score";
   const compareCore = (a: Omit<PlayerStanding, "rank">, b: Omit<PlayerStanding, "rank">) =>
     Number(b.isWinner) - Number(a.isWinner) ||
-    b.achievements.total - a.achievements.total ||
-    scoreValue(b) - scoreValue(a) ||
+    (scoreDecided
+      ? scoreValue(b) - scoreValue(a) || b.achievements.total - a.achievements.total
+      : b.achievements.total - a.achievements.total || scoreValue(b) - scoreValue(a)) ||
     b.highestAge - a.highestAge ||
     b.boardCards - a.boardCards;
 

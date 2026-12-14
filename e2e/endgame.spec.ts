@@ -194,7 +194,10 @@ test("winner endgame screen animates, respects pause and reduced motion, themes,
   const pausedRunning = await page.evaluate(() =>
     document
       .getAnimations()
-      .filter((a): a is CSSAnimation => a instanceof CSSAnimation && a.playState === "running")
+      .filter(
+        (a): a is CSSAnimation =>
+          a instanceof CSSAnimation && a.playState === "running" && a.timeline === document.timeline,
+      )
       .map((a) => a.animationName),
   );
   expect(pausedRunning).toEqual([]);

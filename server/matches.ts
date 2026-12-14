@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import {
   type Action,
+  type ChoiceOutcome,
   type Extension,
   extensions,
   type Catalog,
@@ -15,6 +16,7 @@ import {
   bonusPoints,
   needsBot,
   actingSeat,
+  parsePrompt,
   playerName,
   seatOrder,
   pile,
@@ -56,6 +58,67 @@ function parseStats(raw: string | null | undefined): StoredStats {
   } catch {
     return {};
   }
+}
+function parseHistory(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((line): line is string => typeof line === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+const legacySeatByName: Record<string, Seat> = {
+  You: "you",
+  Atlas: "bot",
+  Sage: "bot2",
+  Iris: "bot3",
+};
+function backfillActionsFromHistory(history: string[]): Partial<Record<Seat, SeatActionCounts>> {
+  const actions: Partial<Record<Seat, SeatActionCounts>> = {};
+  for (const line of history) {
+    let seat: Seat | null = null;
+    let rest = "";
+    const canonical = /^@(you|bot2|bot3|bot)\s+(.+)$/.exec(line);
+    if (canonical) {
+      seat = canonical[1] as Seat;
+      rest = canonical[2];
+    } else {
+      const legacy = /^(You|Atlas|Sage|Iris)\s+(.+)$/.exec(line);
+      if (legacy) {
+        seat = legacySeatByName[legacy[1]] ?? null;
+        rest = legacy[2];
+      }
+    }
+    if (!seat) continue;
+    let key: keyof SeatActionCounts | null = null;
+    if (rest.startsWith("drew ")) key = "draws";
+    else if (rest.startsWith("melded ")) key = "melds";
+    else if (rest.startsWith("activated ")) key = "dogmas";
+    else if (rest.startsWith("claimed ")) key = "achieves";
+    else if (rest.startsWith("showcased ") || rest.startsWith("resolved Showcase")) key = "showcases";
+    else if ((rest.startsWith("issued ") || rest.startsWith("returned ")) && rest.includes("Decree")) {
+      key = "decrees";
+    }
+    if (!key) continue;
+    const current = actions[seat] ?? emptyActionCounts();
+    current[key] += 1;
+    actions[seat] = current;
+  }
+  return actions;
+}
+function ensureActionCounts(
+  stats: StoredStats,
+  history: string[] | string | null | undefined,
+): StoredStats {
+  if (stats.actions !== undefined) return stats;
+  const lines = Array.isArray(history) ? history : parseHistory(history);
+  return {
+    ...stats,
+    actions: backfillActionsFromHistory(lines),
+  };
 }
 function incrementAction(stats: StoredStats, seat: Seat, action: Action): StoredStats {
   const key =
@@ -236,7 +299,20 @@ export function matches(
   if (!hasMatchCol("startedAt"))
     db.run("ALTER TABLE matches ADD COLUMN startedAt INTEGER NOT NULL DEFAULT 0");
   if (!hasMatchCol("finishedAt")) db.run("ALTER TABLE matches ADD COLUMN finishedAt INTEGER");
-  if (!hasMatchCol("stats")) db.run("ALTER TABLE matches ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
+  if (!hasMatchCol("stats")) {
+    db.run("ALTER TABLE matches ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
+    const existing = db
+      .query<{ matchId: string; history: string }, []>("SELECT matchId, history FROM matches")
+      .all();
+    db.transaction(() => {
+      for (const row of existing) {
+        const backfilled: StoredStats = {
+          actions: backfillActionsFromHistory(parseHistory(row.history)),
+        };
+        db.run("UPDATE matches SET stats=? WHERE matchId=?", [JSON.stringify(backfilled), row.matchId]);
+      }
+    })();
+  }
   db.run(
     "CREATE TABLE IF NOT EXISTS seats (matchId TEXT NOT NULL, seat TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT, invite TEXT UNIQUE, name TEXT, PRIMARY KEY (matchId, seat))",
   );
@@ -255,12 +331,13 @@ export function matches(
     db.transaction(() => {
       for (const row of rows) {
         const tokens = { you: row.you, bot: row.bot, ...JSON.parse(row.extraTokens) };
-        db.run("INSERT OR IGNORE INTO matches (matchId,tokens,history,extensions) VALUES (?,?,?,?)", [
-          row.matchId,
-          JSON.stringify(tokens),
-          row.history,
-          row.extensions,
-        ]);
+        const stats: StoredStats = {
+          actions: backfillActionsFromHistory(parseHistory(row.history)),
+        };
+        db.run(
+          "INSERT OR IGNORE INTO matches (matchId,tokens,history,extensions,stats) VALUES (?,?,?,?,?)",
+          [row.matchId, JSON.stringify(tokens), row.history, row.extensions, JSON.stringify(stats)],
+        );
         for (const seat of seatOrder.filter((s) => tokens[s]))
           db.run("INSERT OR IGNORE INTO seats (matchId,seat,kind,owner) VALUES (?,?,?,?)", [
             row.matchId,
@@ -298,6 +375,7 @@ export function matches(
   }
   // Moves on one match run one at a time, so two browsers cannot advance the same bot twice.
   const queues = new Map<string, Promise<unknown>>();
+  const lastChoices = new Map<string, ChoiceOutcome>();
   function serial<T>(matchId: string, task: () => Promise<T>): Promise<T> {
     const run = (queues.get(matchId) ?? Promise.resolve()).then(task, task);
     const tail = run.catch(() => undefined);
@@ -340,7 +418,9 @@ export function matches(
     if (inflight) return inflight;
     const run = (async () => {
       const current = findMatch.get(match.matchId) ?? match;
-      const stats = parseStats(current.stats);
+      const rawStats = parseStats(current.stats);
+      const stats = ensureActionCounts(rawStats, current.history);
+      const backfilled = rawStats.actions === undefined;
       const finishedAt = current.finishedAt && current.finishedAt > 0 ? current.finishedAt : Date.now();
       if (!current.finishedAt) {
         db.run("UPDATE matches SET finishedAt=? WHERE matchId=? AND finishedAt IS NULL", [
@@ -349,6 +429,9 @@ export function matches(
         ]);
       }
       if (stats.finalized) {
+        if (backfilled) {
+          db.run("UPDATE matches SET stats=? WHERE matchId=?", [JSON.stringify(stats), current.matchId]);
+        }
         return buildSummary(current, knownSnapshot.view.seats, stats, finishedAt);
       }
       const tokens = JSON.parse(current.tokens) as Partial<Record<Seat, string>>;
@@ -382,7 +465,7 @@ export function matches(
         };
       }
       const latest = findMatch.get(current.matchId) ?? current;
-      const latestStats = parseStats(latest.stats);
+      const latestStats = ensureActionCounts(parseStats(latest.stats), latest.history);
       const resolvedFinishedAt =
         latest.finishedAt && latest.finishedAt > 0 ? latest.finishedAt : finishedAt;
       if (allSucceeded) {
@@ -436,6 +519,8 @@ export function matches(
       moves: match.moves,
       ...(snapshot.view.status.finished && summary ? { summary } : {}),
     };
+    const lastChoice = lastChoices.get(match.matchId);
+    if (lastChoice && lastChoice.moves === match.moves) game.lastChoice = lastChoice;
     const open = rows.filter((row) => row.kind === "human" && !row.owner && row.invite);
     if (viewer === "you" && open.length)
       game.invites = Object.fromEntries(
@@ -451,6 +536,7 @@ export function matches(
     if (player.seat === "you") {
       const shared = seatsOf.all(player.matchId).some((s) => s.seat !== "you" && s.kind === "human");
       if (shared) db.run("UPDATE matches SET closed=1 WHERE matchId=?", [player.matchId]);
+      lastChoices.delete(player.matchId);
     } else {
       db.run("UPDATE seats SET kind='bot', owner=NULL WHERE matchId=? AND seat=? AND owner=?", [
         player.matchId,
@@ -491,11 +577,12 @@ export function matches(
       ).token;
     db.transaction(() => {
       leave(key);
-      db.run("INSERT INTO matches (matchId,tokens,extensions,startedAt) VALUES (?,?,?,?)", [
+      db.run("INSERT INTO matches (matchId,tokens,extensions,startedAt,stats) VALUES (?,?,?,?,?)", [
         matchId,
         JSON.stringify(tokens),
         JSON.stringify(enabled),
         Date.now(),
+        JSON.stringify({ actions: {} }),
       ]);
       seats.forEach((seat, i) => {
         const friend = i > 0 && i <= friends;
@@ -519,6 +606,7 @@ export function matches(
       db.run("UPDATE matches SET closed=1 WHERE matchId=?", [matchId]);
       db.run("DELETE FROM players WHERE matchId=?", [matchId]);
     })();
+    lastChoices.delete(matchId);
     notify(matchId);
   }
 
@@ -671,15 +759,32 @@ export function matches(
         commandId: crypto.randomUUID(),
       });
       const fresh = findMatch.get(match.matchId) ?? match;
+      const prevHistory = parseHistory(fresh.history);
       const line = describe(action, snapshot.view, catalog);
-      const history = line ? [line, ...JSON.parse(fresh.history)] : JSON.parse(fresh.history);
-      const nextStats = incrementAction(parseStats(fresh.stats), seat, action);
+      const history = line ? [line, ...prevHistory] : prevHistory;
+      const nextStats = incrementAction(
+        ensureActionCounts(parseStats(fresh.stats), prevHistory),
+        seat,
+        action,
+      );
       db.run("UPDATE matches SET history=?, moves=moves+1, stats=? WHERE matchId=?", [
         JSON.stringify(history),
         JSON.stringify(nextStats),
         match.matchId,
       ]);
       let updated = findMatch.get(match.matchId) as MatchRow;
+      if (action.type === "answer" && !result.view.status.finished) {
+        const { base } = parsePrompt(action.choice.prompt);
+        const skipped = !selected?.length || (base === "echoes.foreseen_dogma" && selected[0] === "no");
+        lastChoices.set(match.matchId, {
+          moves: updated.moves,
+          seat,
+          prompt: action.choice.prompt,
+          skipped,
+        });
+      } else {
+        lastChoices.delete(match.matchId);
+      }
       let summary: MatchSummary | undefined;
       if (result.view.status.finished) {
         summary = await finalizeSummary(updated, seat, result);
