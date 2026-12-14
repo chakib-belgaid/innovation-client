@@ -186,7 +186,9 @@ export function setVolume(channel: Channel, value: number) {
   localStorage.setItem(`innovation.${channel}`, String(value));
   unlockSound();
 }
-export function cue(kind: "draw" | "meld" | "dogma" | "claim" | "turn" | "win" | "tap") {
+export function cue(
+  kind: "draw" | "meld" | "dogma" | "claim" | "turn" | "win" | "loss" | "tie" | "tap",
+) {
   if (!engine || document.hidden || !volume("effects")) return;
   const { effects, ctx } = engine;
   const t = ctx.currentTime;
@@ -213,15 +215,13 @@ export function cue(kind: "draw" | "meld" | "dogma" | "claim" | "turn" | "win" |
     dogma: [69, 76, 78],
     claim: [74, 78, 81, 86],
     win: [62, 69, 74, 78, 81, 86],
+    loss: [69, 65, 62, 57],
+    tie: [62, 69, 67, 69],
   };
+  const step = kind === "loss" ? 0.145 : kind === "tie" ? 0.115 : 0.075;
+  const gain = kind === "tap" ? 0.036 : kind === "loss" ? 0.11 : 0.13;
+  const tail = kind === "tap" ? 0.16 : kind === "loss" ? 1.85 : 1.55;
   for (const [i, pitch] of keys[kind].entries()) {
-    tone(
-      effects,
-      pitch,
-      t + i * 0.075,
-      kind === "tap" ? 0.036 : 0.13,
-      0.012,
-      kind === "tap" ? 0.16 : 1.55,
-    );
+    tone(effects, pitch, t + i * step, gain, 0.012, tail);
   }
 }

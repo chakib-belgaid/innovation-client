@@ -540,11 +540,14 @@ for (const width of [1440, 390]) {
     await page.reload();
     await page.evaluate(() => document.fonts.ready);
 
-    const resultDialog = page.getByRole("dialog", { name: "Iris won" });
+    const resultDialog = page.locator("dialog.endgame-dialog");
     await expect(resultDialog).toBeVisible();
-    await expect(resultDialog.locator('[data-player="bot3"]')).toContainText("27 pts");
-    await expect(resultDialog.locator('[data-player="bot3"]')).toContainText("2 ach");
-    await expect(resultDialog.locator('[data-player="you"]')).toContainText("19 pts");
+    await expect(resultDialog).toHaveAttribute("data-outcome", "loss");
+    await expect(resultDialog.locator(".endgame-winner-pill")).toContainText("Iris");
+    const standings = resultDialog.locator(".endgame-table tbody");
+    await expect(standings.locator('[data-player="bot3"]')).toContainText("27 pts");
+    await expect(standings.locator('[data-player="bot3"]')).toContainText("2/6");
+    await expect(standings.locator('[data-player="you"]')).toContainText("19 pts");
     await page.screenshot({ path: `.data/end-standings-${width}.png`, fullPage: true });
   });
 }

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanName, matches } from "../server/matches";
-import type { Catalog, Game } from "../src/model";
+import type { Catalog, Game, Seat } from "../src/model";
 import { fakeEngine } from "./fakeEngine";
 
 const engine = fakeEngine();
@@ -214,6 +214,460 @@ test("stale matches with RULESET_MISMATCH, MATCH_NOT_FOUND or UNAUTHORIZED retir
   await expect(api.fill("stale-host-3", "bot")).rejects.toMatchObject({ status: 410 });
   engine.setFailure(host3.view.matchId, null);
   expect(await api.state("stale-host-3")).toBeNull();
+});
+
+test("post-game summary stays absent while live, reveals cached exact scores on finish, and retries partial failures", async () => {
+  const scoredCatalog = {
+    cards: {
+      B001: {
+        id: "B001",
+        name: "Archery",
+        set: "base",
+        color: "red",
+        value: 1,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+      B025: {
+        id: "B025",
+        name: "Machinery",
+        set: "base",
+        color: "yellow",
+        value: 3,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+      B050: {
+        id: "B050",
+        name: "Printing Press",
+        set: "base",
+        color: "blue",
+        value: 4,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+      B090: {
+        id: "B090",
+        name: "Satellites",
+        set: "base",
+        color: "green",
+        value: 9,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+    },
+    sets: { base: { available: 115, total: 115 } },
+    special: {},
+    glyphs: {},
+    motifs: {},
+    visible: {},
+  } as unknown as Catalog;
+  const scoredApi = matches(engine.url, ":memory:", scoredCatalog);
+  try {
+    let game = await scoredApi.start("hero", [], 2);
+    const matchId = game.view.matchId;
+    engine.setScores(matchId, {
+      you: ["B001", "B025", "B090"], // 1 + 3 + 9 = 13 points
+      bot: ["B025", "B050"], // 3 + 4 = 7 points
+    });
+    expect(game.summary).toBeUndefined();
+
+    // Play 9 draws (still unfinished) — summary must remain undefined and opponent score pile stays hidden.
+    for (let i = 0; i < 9; i++) {
+      game = await scoredApi.move("hero", play(game, game.legalActions.length ? 0 : -1));
+      expect(game.view.status.finished).toBe(false);
+      expect(game.summary).toBeUndefined();
+      expect(game.view.piles.find((p) => p.zone === "score" && p.seat === "bot")?.cards).toBeUndefined();
+    }
+
+    // Draw #10 finishes the match; server populates exact post-game scores without mutating game.view.
+    const finished = await scoredApi.move("hero", play(game, -1));
+    expect(finished.view.status.finished).toBe(true);
+    // game.view must remain unmutated (opponent score cards stay hidden in view).
+    expect(
+      finished.view.piles.find((p) => p.zone === "score" && p.seat === "bot")?.cards,
+    ).toBeUndefined();
+    expect(finished.summary).toBeDefined();
+    expect(finished.summary?.startedAt).toBeGreaterThan(0);
+    expect(finished.summary?.finishedAt).toBeGreaterThanOrEqual(finished.summary?.startedAt ?? 0);
+    expect(finished.summary?.seats.you).toEqual({
+      points: 13,
+      scoreCards: 3,
+      bonusPoints: 0,
+      actions: { draws: 5, melds: 0, dogmas: 0, achieves: 0, showcases: 0, decrees: 0 },
+    });
+    expect(finished.summary?.seats.bot).toEqual({
+      points: 7,
+      scoreCards: 2,
+      bonusPoints: 0,
+      actions: { draws: 5, melds: 0, dogmas: 0, achieves: 0, showcases: 0, decrees: 0 },
+    });
+
+    // Repeated state() calls read cached summary from SQLite (only 1 engine read for the viewer, no opponent fetch).
+    const readsBefore = engine.getReads(matchId);
+    const reloaded = (await scoredApi.state("hero")) as Game;
+    const readsAfter = engine.getReads(matchId);
+    expect(readsAfter - readsBefore).toBe(1);
+    expect(reloaded.summary).toEqual(finished.summary);
+
+    // Partial failure retry: start a 2-player friend game so human makes draw #10, while bot seat transiently fails.
+    const retryGame = await scoredApi.start("retry-host", [], 2, 1, "Chakib");
+    const retryMatchId = retryGame.view.matchId;
+    await scoredApi.join("retry-guest", token(retryGame, "bot"), "Mia");
+    engine.setScores(retryMatchId, {
+      you: ["B090"], // 9
+      bot: ["B050", "B025"], // 7
+    });
+    // 9 moves: host(1), guest(2), ..., host(9)
+    for (let i = 0; i < 9; i++) {
+      const actor = i % 2 === 0 ? "retry-host" : "retry-guest";
+      const current = (await scoredApi.state(actor)) as Game;
+      await scoredApi.move(actor, play(current, 0));
+    }
+    // Fail "you" seat transiently when "retry-guest" submits draw #10.
+    engine.setSeatFailure(retryMatchId, "you", { status: 500, code: "TEMP_ERROR" });
+    const guestBefore = (await scoredApi.state("retry-guest")) as Game;
+    const partial = await scoredApi.move("retry-guest", play(guestBefore, 0));
+    expect(partial.view.status.finished).toBe(true);
+    expect(partial.summary?.seats.bot?.points).toBe(7);
+    expect(partial.summary?.seats.you?.points).toBeUndefined();
+    expect(partial.summary?.seats.you?.actions.draws).toBe(5);
+
+    // Clear the transient failure; next state() retries and caches full scores.
+    engine.setSeatFailure(retryMatchId, "you", null);
+    const recovered = (await scoredApi.state("retry-guest")) as Game;
+    expect(recovered.summary?.seats.you?.points).toBe(9);
+    expect(recovered.summary?.seats.bot?.points).toBe(7);
+
+    // After full recovery, summary is cached (only 1 read per state()).
+    const readsBeforeRetry = engine.getReads(retryMatchId);
+    await scoredApi.state("retry-guest");
+    expect(engine.getReads(retryMatchId) - readsBeforeRetry).toBe(1);
+  } finally {
+    scoredApi.close();
+  }
+});
+
+test("legacy matches tables without startedAt, finishedAt or stats columns migrate cleanly", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "innovation-legacy-"));
+  try {
+    const saved = await engineMatch();
+    const file = join(dir, "sessions.sqlite");
+    const old = new Database(file);
+    old.run(
+      "CREATE TABLE matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0)",
+    );
+    old.run(
+      "CREATE TABLE seats (matchId TEXT NOT NULL, seat TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT, invite TEXT UNIQUE, name TEXT, PRIMARY KEY (matchId, seat))",
+    );
+    old.run("CREATE TABLE players (key TEXT PRIMARY KEY, matchId TEXT NOT NULL, seat TEXT NOT NULL)");
+    old.run("INSERT INTO matches (matchId, tokens) VALUES (?, ?)", [
+      saved.matchId,
+      JSON.stringify({ you: saved.you, bot: saved.bot }),
+    ]);
+    old.run("INSERT INTO seats VALUES (?,?,?,?,?,?)", [
+      saved.matchId,
+      "you",
+      "human",
+      "legacy",
+      null,
+      null,
+    ]);
+    old.run("INSERT INTO seats VALUES (?,?,?,?,?,?)", [saved.matchId, "bot", "bot", null, null, null]);
+    old.run("INSERT INTO players VALUES (?,?,?)", ["legacy", saved.matchId, "you"]);
+    old.close();
+
+    const upgraded = matches(engine.url, file, catalog);
+    let game = (await upgraded.state("legacy")) as Game;
+    expect(game.summary).toBeUndefined();
+    for (let i = 0; i < 10; i++) {
+      game = await upgraded.move("legacy", play(game, game.legalActions.length ? 0 : -1));
+    }
+    expect(game.view.status.finished).toBe(true);
+    expect(game.summary?.startedAt).toBe(0);
+    expect(game.summary?.finishedAt).toBeGreaterThan(0);
+    expect(game.summary?.seats.you?.actions.draws).toBe(5);
+    expect(game.summary?.seats.bot?.actions.draws).toBe(5);
+    upgraded.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent state() racing with the finishing move preserves the final action count in summary and SQLite", async () => {
+  const scoredCatalog = {
+    cards: {
+      B025: {
+        id: "B025",
+        name: "Machinery",
+        set: "base",
+        color: "yellow",
+        value: 3,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+    },
+    sets: { base: { available: 115, total: 115 } },
+    special: {},
+    glyphs: {},
+    motifs: {},
+    visible: {},
+  } as unknown as Catalog;
+  const raceApi = matches(engine.url, ":memory:", scoredCatalog);
+  try {
+    const start = await raceApi.start("race-host", [], 2, 1, "Chakib");
+    const matchId = start.view.matchId;
+    await raceApi.join("race-guest", token(start, "bot"), "Mia");
+    engine.setScores(matchId, { you: ["B025"], bot: ["B025", "B025"] });
+
+    // Play 9 draws (you: 5, bot: 4). Next move by guest (bot) finishes the match (bot: 5).
+    for (let i = 0; i < 9; i++) {
+      const actor = i % 2 === 0 ? "race-host" : "race-guest";
+      const current = (await raceApi.state(actor)) as Game;
+      await raceApi.move(actor, play(current, 0));
+    }
+
+    const guestBefore = (await raceApi.state("race-guest")) as Game;
+    let releaseBotRead: (() => void) | undefined;
+    let botReadStarted: (() => void) | undefined;
+    const botReadEntered = new Promise<void>((resolve) => {
+      botReadStarted = resolve;
+    });
+    const botReadGate = new Promise<void>((resolve) => {
+      releaseBotRead = resolve;
+    });
+
+    let concurrentStatePromise: Promise<Game | null> | undefined;
+    engine.setBeforeResponse(async ({ matchId: id, seat, kind }) => {
+      if (id !== matchId) return;
+      if (kind === "command" && seat === "bot") {
+        // Engine just finished the match; before move() receives the response and updates SQLite,
+        // a concurrent state("race-host") enters finalizeSummary() with pre-move stats and pauses on bot read.
+        concurrentStatePromise = raceApi.state("race-host");
+        await botReadEntered;
+        // Let move() resume and write bot.draws = 5, then release finalizeSummary()'s bot read.
+        setTimeout(() => releaseBotRead?.(), 15);
+      } else if (kind === "read" && seat === "bot" && concurrentStatePromise) {
+        botReadStarted?.();
+        await botReadGate;
+      }
+    });
+
+    const moveResult = await raceApi.move("race-guest", play(guestBefore, 0));
+    const stateResult = (await concurrentStatePromise) as Game;
+    const afterReload = (await raceApi.state("race-host")) as Game;
+
+    expect(moveResult.summary?.seats.you?.actions.draws).toBe(5);
+    expect(moveResult.summary?.seats.bot?.actions.draws).toBe(5);
+    expect(moveResult.summary?.seats.you?.points).toBe(3);
+    expect(moveResult.summary?.seats.bot?.points).toBe(6);
+    expect(stateResult.summary?.seats.bot?.actions.draws).toBe(5);
+    expect(afterReload.summary?.seats.bot?.actions.draws).toBe(5);
+  } finally {
+    engine.setBeforeResponse(null);
+    raceApi.close();
+  }
+});
+
+test("migrated matches backfill action counts from persisted history for completed, resumed, and legacy saves", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "innovation-migrate-"));
+  const dbPath = join(dir, "sessions.sqlite");
+  const legacyDbPath = join(dir, "legacy.sqlite");
+  try {
+    const createEngineMatch = async (finishMoves: number) => {
+      const created = await fetch(`${engine.url}/matches`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seats: ["you", "bot"], plugins: ["base"] }),
+      }).then((r) => r.json() as Promise<{ matchId: string; joinCodes: Record<Seat, string> }>);
+      const tokens: Record<string, string> = {};
+      for (const s of ["you", "bot"] as Seat[]) {
+        const joined = await fetch(`${engine.url}/matches/${created.matchId}/join`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ joinCode: created.joinCodes[s] }),
+        }).then((r) => r.json() as Promise<{ token: string }>);
+        tokens[s] = joined.token;
+      }
+      for (let i = 0; i < finishMoves; i++) {
+        const s = i % 2 === 0 ? "you" : "bot";
+        const snap = await fetch(`${engine.url}/matches/${created.matchId}`, {
+          headers: { Authorization: `Bearer ${tokens[s]}` },
+        }).then((r) => r.json() as Promise<Game>);
+        await fetch(`${engine.url}/matches/${created.matchId}/commands`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens[s]}` },
+          body: JSON.stringify({
+            expectedVersion: snap.version,
+            action: snap.legalActions[0],
+            commandId: crypto.randomUUID(),
+          }),
+        });
+      }
+      return { matchId: created.matchId, tokens };
+    };
+
+    const mCompleted = await createEngineMatch(10);
+    const mResumed = await createEngineMatch(8);
+    const mLegacy = await createEngineMatch(10);
+
+    // Pre-v0.10 schema SQLite file (no stats/startedAt/finishedAt columns).
+    const preDb = new Database(dbPath, { create: true });
+    preDb.run(
+      "CREATE TABLE matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0)",
+    );
+    preDb.run(
+      "CREATE TABLE seats (matchId TEXT NOT NULL, seat TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT, invite TEXT UNIQUE, name TEXT, PRIMARY KEY (matchId, seat))",
+    );
+    preDb.run("CREATE TABLE players (key TEXT PRIMARY KEY, matchId TEXT NOT NULL, seat TEXT NOT NULL)");
+
+    const completedHistory = [
+      "@bot claimed Age 1.",
+      "@you activated Writing.",
+      "@bot melded Archery.",
+      "@you drew a card.",
+      "@bot drew a card.",
+      "@you chose an opening card.",
+    ];
+    const resumedHistory = [
+      "@bot activated Writing.",
+      "@you melded Archery.",
+      "@bot drew a card.",
+      "@you drew a card.",
+    ];
+
+    for (const [m, key, hist, mv] of [
+      [mCompleted, "mig-done", completedHistory, 6],
+      [mResumed, "mig-resume", resumedHistory, 4],
+    ] as const) {
+      preDb.run(
+        "INSERT INTO matches (matchId, tokens, history, extensions, closed, moves) VALUES (?,?,?,?,0,?)",
+        [m.matchId, JSON.stringify(m.tokens), JSON.stringify(hist), "[]", mv],
+      );
+      preDb.run("INSERT INTO seats (matchId, seat, kind, owner) VALUES (?,?,?,?)", [
+        m.matchId,
+        "you",
+        "human",
+        key,
+      ]);
+      preDb.run("INSERT INTO seats (matchId, seat, kind, owner) VALUES (?,?,?,?)", [
+        m.matchId,
+        "bot",
+        "bot",
+        null,
+      ]);
+      preDb.run("INSERT INTO players (key, matchId, seat) VALUES (?,?,?)", [key, m.matchId, "you"]);
+    }
+    preDb.close();
+
+    // Opening matches() migrates schema and backfills stats.actions from persisted history.
+    const migratedApi = matches(engine.url, dbPath, catalog);
+    try {
+      // A. Already-completed pre-upgrade match reports backfilled action counts (not all zeros).
+      const completedState = (await migratedApi.state("mig-done")) as Game;
+      expect(completedState.view.status.finished).toBe(true);
+      expect(completedState.summary?.seats.you?.actions).toEqual({
+        draws: 1,
+        melds: 0,
+        dogmas: 1,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+      expect(completedState.summary?.seats.bot?.actions).toEqual({
+        draws: 1,
+        melds: 1,
+        dogmas: 0,
+        achieves: 1,
+        showcases: 0,
+        decrees: 0,
+      });
+
+      // B. Resumed pre-upgrade match adds post-upgrade moves onto backfilled pre-upgrade counts without double-counting.
+      let resumed = (await migratedApi.state("mig-resume")) as Game;
+      expect(resumed.view.status.finished).toBe(false);
+      resumed = await migratedApi.move("mig-resume", play(resumed, 0)); // you draws (+1)
+      resumed = await migratedApi.move("mig-resume", play(resumed, -1)); // bot draws (+1) and finishes
+      expect(resumed.view.status.finished).toBe(true);
+      expect(resumed.summary?.seats.you?.actions).toEqual({
+        draws: 2,
+        melds: 1,
+        dogmas: 0,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+      expect(resumed.summary?.seats.bot?.actions).toEqual({
+        draws: 2,
+        melds: 0,
+        dogmas: 1,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+    } finally {
+      migratedApi.close();
+    }
+
+    // C. Row that already had stats='{}' (or finalized without actions) also backfills lazily on read.
+    const lazyDb = new Database(dbPath);
+    lazyDb.run("UPDATE matches SET stats=? WHERE matchId=?", [
+      JSON.stringify({ finalized: true, scores: { you: { points: 5, scoreCards: 2, bonusPoints: 0 } } }),
+      mCompleted.matchId,
+    ]);
+    lazyDb.close();
+    const lazyApi = matches(engine.url, dbPath, catalog);
+    try {
+      const reloaded = (await lazyApi.state("mig-done")) as Game;
+      expect(reloaded.summary?.seats.you?.actions.dogmas).toBe(1);
+      expect(reloaded.summary?.seats.bot?.actions.achieves).toBe(1);
+    } finally {
+      lazyApi.close();
+    }
+
+    // D. Legacy single-player `games` table with "You"/"Atlas" names backfills accurately on migration.
+    const legacyDb = new Database(legacyDbPath, { create: true });
+    legacyDb.run(
+      "CREATE TABLE games (key TEXT PRIMARY KEY, matchId TEXT, you TEXT, bot TEXT, history TEXT)",
+    );
+    legacyDb.run("INSERT INTO games VALUES (?,?,?,?,?)", [
+      "legacy-hero",
+      mLegacy.matchId,
+      mLegacy.tokens.you,
+      mLegacy.tokens.bot,
+      JSON.stringify(["Atlas activated Writing.", "You melded Archery.", "You drew a card."]),
+    ]);
+    legacyDb.close();
+    const legacyApi = matches(engine.url, legacyDbPath, catalog);
+    try {
+      const state = (await legacyApi.state("legacy-hero")) as Game;
+      expect(state.summary?.seats.you?.actions).toEqual({
+        draws: 1,
+        melds: 1,
+        dogmas: 0,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+      expect(state.summary?.seats.bot?.actions).toEqual({
+        draws: 0,
+        melds: 0,
+        dogmas: 1,
+        achieves: 0,
+        showcases: 0,
+        decrees: 0,
+      });
+    } finally {
+      legacyApi.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("lastChoice records skipped vs confirmed answers without option IDs and clears on non-answer moves", async () => {

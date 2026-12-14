@@ -108,6 +108,25 @@ export type Snapshot = {
   streamSeq: number;
   resolution: { resolutionId: string; choiceIndex: number } | null;
 };
+export type SeatActionCounts = {
+  draws: number;
+  melds: number;
+  dogmas: number;
+  achieves: number;
+  showcases: number;
+  decrees: number;
+};
+export type SeatSummary = {
+  points?: number;
+  scoreCards?: number;
+  bonusPoints?: number;
+  actions: SeatActionCounts;
+};
+export type MatchSummary = {
+  startedAt: number;
+  finishedAt: number;
+  seats: Partial<Record<Seat, SeatSummary>>;
+};
 /** Public metadata about the immediately preceding choice (never includes card or option IDs). */
 export type ChoiceOutcome = {
   moves: number;
@@ -126,6 +145,8 @@ export type Game = Snapshot & {
   invites?: Partial<Record<Seat, string>>;
   /** Moves made at this table, so a browser can tell when it missed some. */
   moves?: number;
+  /** Post-match telemetry and revealed final scores, attached strictly after finish. */
+  summary?: MatchSummary;
   /** Whether the latest move was a skipped or confirmed choice. */
   lastChoice?: ChoiceOutcome;
 };
@@ -192,8 +213,8 @@ export function achievementCount(v: View, seat: Seat, catalog?: Catalog) {
 }
 /** Cards are bottom to top. Drawing and counting use exactly the same slot mask. */
 export function exposedSlots(catalog: Catalog, id: string, splay: string, top: boolean) {
-  const slots = catalog.cards[id].slots;
-  return top ? slots : slots.filter(({ slot }) => catalog.visible[splay]?.includes(slot));
+  const slots = catalog.cards?.[id]?.slots ?? [];
+  return top ? slots : slots.filter(({ slot }) => catalog.visible?.[splay]?.includes(slot));
 }
 
 function visibleSlots(v: View, seat: Seat, catalog: Catalog) {
@@ -261,7 +282,7 @@ export function cityAchievements(v: View, seat: Seat, catalog: Catalog) {
   return colors.reduce((total, color) => {
     const stack = board(v, seat, color);
     const cards = stack.cards ?? [];
-    if (!cards.some((id) => catalog.cards[id].set === "cities")) return total;
+    if (!cards.some((id) => catalog.cards?.[id]?.set === "cities")) return total;
     const canCountFlags = activeOpponents.every(
       (other) => visibleCount(board(v, other, color)) <= visibleCount(stack),
     );
@@ -298,12 +319,16 @@ export function figureAchievements(v: View, seat: Seat, catalog: Catalog) {
   if (hasTopCard(v, seat, "F082")) {
     const vals = new Set<number>();
     for (const id of pile(v, "score", seat).cards ?? []) {
-      const age = catalog.cards[id].age ?? catalog.cards[id].value;
+      const card = catalog.cards?.[id];
+      if (!card) continue;
+      const age = card.age ?? card.value;
       if (age > 6) vals.add(age);
     }
     if (hasTopCard(v, seat, "F039")) {
       for (const id of effectiveHandCards(v, seat)) {
-        const age = catalog.cards[id].age ?? catalog.cards[id].value;
+        const card = catalog.cards?.[id];
+        if (!card) continue;
+        const age = card.age ?? card.value;
         if (age > 6) vals.add(age);
       }
     }

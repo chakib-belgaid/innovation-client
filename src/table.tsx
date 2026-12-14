@@ -12,7 +12,6 @@ import {
   Plus,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
   Eye,
   UserPlus,
   Landmark,
@@ -64,6 +63,7 @@ import {
   eras,
 } from "./model";
 import { Emblem } from "./players";
+import { Endgame } from "./endgame";
 import { Journal, Entries } from "./journal";
 import { Invites } from "./invite";
 import type { Entry } from "./log";
@@ -1488,60 +1488,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
         />
       )}
       {v.status.finished && !review && (
-        <Modal title={outcome} close={() => reviewGame(true)}>
-          <div className="result">
-            <Sparkles />
-            <h3>{promptName(v.status.reason ?? "Game over")}</h3>
-            <ul className="result-standings" aria-label="Final standings">
-              {[...v.seats]
-                .sort((a, b) => {
-                  const winDiff =
-                    Number(v.status.winners.includes(b)) - Number(v.status.winners.includes(a));
-                  if (winDiff) return winDiff;
-                  const scoreA = scorePoints(v, a, c) ?? -1;
-                  const scoreB = scorePoints(v, b, c) ?? -1;
-                  const achA = achievementCount(v, a, c);
-                  const achB = achievementCount(v, b, c);
-                  if (v.status.reason === "deck_exhaustion") {
-                    return scoreB - scoreA || achB - achA;
-                  }
-                  return achB - achA || scoreB - scoreA;
-                })
-                .map((s) => {
-                  const pts = scorePoints(v, s, c);
-                  const b = bonusPoints(v, s, c);
-                  const ach = achievementCount(v, s, c);
-                  const won = v.status.winners.includes(s);
-                  return (
-                    <li key={s} data-player={s} data-winner={won || undefined}>
-                      <span className="result-player">
-                        <Emblem seat={s} />
-                        <b>{name(s)}</b>
-                      </span>
-                      <span className="result-metrics">
-                        <span data-stat="score">
-                          <Star fill="currentColor" strokeWidth={1.75} aria-hidden="true" />
-                          {pts !== null
-                            ? `${pts} pts`
-                            : `${pile(v, "score", s).count} scored${b > 0 ? ` +${b}` : ""}`}
-                        </span>
-                        <span data-stat="trophy">
-                          <Trophy aria-hidden="true" />
-                          {ach} ach
-                        </span>
-                      </span>
-                    </li>
-                  );
-                })}
-            </ul>
-            <button type="button" className="gold" disabled={busy} onClick={start}>
-              New Game
-            </button>
-            <button type="button" onClick={menu}>
-              Main menu
-            </button>
-          </div>
-        </Modal>
+        <Endgame game={game} busy={busy} start={start} menu={menu} close={() => reviewGame(true)} />
       )}
     </main>
   );

@@ -407,6 +407,61 @@
 [data-theme="christmas"] .set-choice[aria-pressed="true"] {
   background: #52202a;
 }
+[data-theme="christmas"] dialog.endgame-dialog[data-outcome="win"] {
+  background: linear-gradient(160deg, #163e37, #0b2622 56%, #081c1a);
+  border-color: #f3c87b;
+}
+[data-theme="christmas"] dialog.endgame-dialog[data-outcome="loss"] {
+  background: linear-gradient(160deg, #1b222b, #0e1a1e 56%, #091316);
+  border-color: #9e5363;
+}
+[data-theme="christmas"] dialog.endgame-dialog[data-outcome="draw"] {
+  background: linear-gradient(160deg, #153532, #0b2220 56%, #081a18);
+  border-color: #d6b681;
+}
+[data-theme="christmas"] [data-outcome="win"] .endgame-stage {
+  background:
+    radial-gradient(ellipse 75% 110% at 50% 0%, #f8c66038, transparent 70%),
+    linear-gradient(180deg, #1a473ecc, #0c2924d9);
+}
+[data-theme="christmas"] [data-outcome="loss"] .endgame-stage {
+  background:
+    radial-gradient(ellipse 75% 110% at 50% 0%, #a02a3d33, transparent 72%),
+    linear-gradient(180deg, #211b24d9, #0e1d1ee6);
+}
+[data-theme="christmas"] [data-outcome="draw"] .endgame-stage {
+  background:
+    radial-gradient(ellipse 75% 110% at 50% 0%, #e0bf8529, transparent 72%),
+    linear-gradient(180deg, #173a35d9, #0c2422e6);
+}
+[data-theme="christmas"] .endgame-stat,
+[data-theme="christmas"] .endgame-table-wrap,
+[data-theme="christmas"] .endgame-table tbody tr {
+  background-color: #071e1cd4;
+}
+[data-theme="christmas"] .endgame-table tbody tr[data-winner="true"] {
+  background-color: color-mix(in srgb, var(--player, #f3cb83) 16%, #071e1c);
+}
+@container (max-width: 640px) {
+  [data-theme="christmas"] .endgame-table-wrap {
+    background-color: transparent;
+  }
+}
+[data-theme="christmas"] .endgame-table thead th {
+  background: #0d2f2b;
+}
+[data-theme="christmas"] .endgame-highlight-card {
+  background: color-mix(in srgb, var(--player, #ffda91) 12%, #08201d);
+}
+[data-theme="christmas"] .endgame-footer {
+  background: #071e1cf2;
+}
+[data-theme="christmas"] .endgame-footer .endgame-secondary {
+  background: #0f322d;
+}
+[data-theme="christmas"] .endgame-footer .endgame-secondary:hover:enabled {
+  background: #1a4942;
+}
 @media (max-width: 760px) and (orientation: portrait) {
   .xmas-scene {
     bottom: auto;

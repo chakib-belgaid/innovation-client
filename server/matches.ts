@@ -8,8 +8,12 @@ import {
   type Seat,
   type Play,
   type Game,
+  type MatchSummary,
   type Player,
+  type SeatActionCounts,
+  type SeatSummary,
   type Snapshot,
+  bonusPoints,
   needsBot,
   actingSeat,
   parsePrompt,
@@ -17,6 +21,7 @@ import {
   seatOrder,
   pile,
   promptName,
+  yourPoints,
 } from "../src/model";
 import { choose } from "./bot";
 
@@ -27,6 +32,141 @@ interface MatchRow {
   extensions: string;
   closed: number;
   moves: number;
+  startedAt: number;
+  finishedAt: number | null;
+  stats: string;
+}
+type StoredSeatScore = {
+  points: number;
+  scoreCards: number;
+  bonusPoints: number;
+};
+type StoredStats = {
+  actions?: Partial<Record<Seat, SeatActionCounts>>;
+  scores?: Partial<Record<Seat, StoredSeatScore>>;
+  finalized?: boolean;
+};
+
+function emptyActionCounts(): SeatActionCounts {
+  return { draws: 0, melds: 0, dogmas: 0, achieves: 0, showcases: 0, decrees: 0 };
+}
+function parseStats(raw: string | null | undefined): StoredStats {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as StoredStats) : {};
+  } catch {
+    return {};
+  }
+}
+function parseHistory(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((line): line is string => typeof line === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+const legacySeatByName: Record<string, Seat> = {
+  You: "you",
+  Atlas: "bot",
+  Sage: "bot2",
+  Iris: "bot3",
+};
+function backfillActionsFromHistory(history: string[]): Partial<Record<Seat, SeatActionCounts>> {
+  const actions: Partial<Record<Seat, SeatActionCounts>> = {};
+  for (const line of history) {
+    let seat: Seat | null = null;
+    let rest = "";
+    const canonical = /^@(you|bot2|bot3|bot)\s+(.+)$/.exec(line);
+    if (canonical) {
+      seat = canonical[1] as Seat;
+      rest = canonical[2];
+    } else {
+      const legacy = /^(You|Atlas|Sage|Iris)\s+(.+)$/.exec(line);
+      if (legacy) {
+        seat = legacySeatByName[legacy[1]] ?? null;
+        rest = legacy[2];
+      }
+    }
+    if (!seat) continue;
+    let key: keyof SeatActionCounts | null = null;
+    if (rest.startsWith("drew ")) key = "draws";
+    else if (rest.startsWith("melded ")) key = "melds";
+    else if (rest.startsWith("activated ")) key = "dogmas";
+    else if (rest.startsWith("claimed ")) key = "achieves";
+    else if (rest.startsWith("showcased ") || rest.startsWith("resolved Showcase")) key = "showcases";
+    else if ((rest.startsWith("issued ") || rest.startsWith("returned ")) && rest.includes("Decree")) {
+      key = "decrees";
+    }
+    if (!key) continue;
+    const current = actions[seat] ?? emptyActionCounts();
+    current[key] += 1;
+    actions[seat] = current;
+  }
+  return actions;
+}
+function ensureActionCounts(
+  stats: StoredStats,
+  history: string[] | string | null | undefined,
+): StoredStats {
+  if (stats.actions !== undefined) return stats;
+  const lines = Array.isArray(history) ? history : parseHistory(history);
+  return {
+    ...stats,
+    actions: backfillActionsFromHistory(lines),
+  };
+}
+function incrementAction(stats: StoredStats, seat: Seat, action: Action): StoredStats {
+  const key =
+    action.type === "draw"
+      ? "draws"
+      : action.type === "meld"
+        ? "melds"
+        : action.type === "dogma"
+          ? "dogmas"
+          : action.type === "achieve"
+            ? "achieves"
+            : action.type === "showcase"
+              ? "showcases"
+              : action.type === "decree"
+                ? "decrees"
+                : null;
+  if (!key) return stats;
+  const current = { ...emptyActionCounts(), ...stats.actions?.[seat] };
+  current[key] += 1;
+  return {
+    ...stats,
+    actions: { ...stats.actions, [seat]: current },
+  };
+}
+function buildSummary(
+  match: MatchRow,
+  seats: Seat[],
+  stats: StoredStats,
+  finishedAt: number,
+): MatchSummary {
+  const seatSummaries: Partial<Record<Seat, SeatSummary>> = {};
+  for (const seat of seats) {
+    const actions = { ...emptyActionCounts(), ...stats.actions?.[seat] };
+    const score = stats.scores?.[seat];
+    seatSummaries[seat] = score
+      ? {
+          points: score.points,
+          scoreCards: score.scoreCards,
+          bonusPoints: score.bonusPoints,
+          actions,
+        }
+      : { actions };
+  }
+  return {
+    startedAt: match.startedAt || 0,
+    finishedAt,
+    seats: seatSummaries,
+  };
 }
 interface SeatRow {
   matchId: string;
@@ -151,10 +291,28 @@ export function matches(
     !!db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
   const fresh = !table("matches");
   db.run(
-    "CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0, startedAt INTEGER NOT NULL DEFAULT 0, finishedAt INTEGER, stats TEXT NOT NULL DEFAULT '{}')",
   );
-  if (!db.query("SELECT name FROM pragma_table_info('matches') WHERE name='moves'").get())
-    db.run("ALTER TABLE matches ADD COLUMN moves INTEGER NOT NULL DEFAULT 0");
+  const hasMatchCol = (name: string) =>
+    !!db.query("SELECT name FROM pragma_table_info('matches') WHERE name=?").get(name);
+  if (!hasMatchCol("moves")) db.run("ALTER TABLE matches ADD COLUMN moves INTEGER NOT NULL DEFAULT 0");
+  if (!hasMatchCol("startedAt"))
+    db.run("ALTER TABLE matches ADD COLUMN startedAt INTEGER NOT NULL DEFAULT 0");
+  if (!hasMatchCol("finishedAt")) db.run("ALTER TABLE matches ADD COLUMN finishedAt INTEGER");
+  if (!hasMatchCol("stats")) {
+    db.run("ALTER TABLE matches ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
+    const existing = db
+      .query<{ matchId: string; history: string }, []>("SELECT matchId, history FROM matches")
+      .all();
+    db.transaction(() => {
+      for (const row of existing) {
+        const backfilled: StoredStats = {
+          actions: backfillActionsFromHistory(parseHistory(row.history)),
+        };
+        db.run("UPDATE matches SET stats=? WHERE matchId=?", [JSON.stringify(backfilled), row.matchId]);
+      }
+    })();
+  }
   db.run(
     "CREATE TABLE IF NOT EXISTS seats (matchId TEXT NOT NULL, seat TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT, invite TEXT UNIQUE, name TEXT, PRIMARY KEY (matchId, seat))",
   );
@@ -173,12 +331,13 @@ export function matches(
     db.transaction(() => {
       for (const row of rows) {
         const tokens = { you: row.you, bot: row.bot, ...JSON.parse(row.extraTokens) };
-        db.run("INSERT OR IGNORE INTO matches (matchId,tokens,history,extensions) VALUES (?,?,?,?)", [
-          row.matchId,
-          JSON.stringify(tokens),
-          row.history,
-          row.extensions,
-        ]);
+        const stats: StoredStats = {
+          actions: backfillActionsFromHistory(parseHistory(row.history)),
+        };
+        db.run(
+          "INSERT OR IGNORE INTO matches (matchId,tokens,history,extensions,stats) VALUES (?,?,?,?,?)",
+          [row.matchId, JSON.stringify(tokens), row.history, row.extensions, JSON.stringify(stats)],
+        );
         for (const seat of seatOrder.filter((s) => tokens[s]))
           db.run("INSERT OR IGNORE INTO seats (matchId,seat,kind,owner) VALUES (?,?,?,?)", [
             row.matchId,
@@ -247,13 +406,102 @@ export function matches(
     return result as T;
   }
 
+  // Deduplicates post-game score finalization independently of serial() to avoid re-entrant deadlocks.
+  const finalizing = new Map<string, Promise<MatchSummary>>();
+  function finalizeSummary(
+    match: MatchRow,
+    knownSeat: Seat,
+    knownSnapshot: Snapshot,
+  ): Promise<MatchSummary> | undefined {
+    if (!knownSnapshot.view.status.finished) return undefined;
+    const inflight = finalizing.get(match.matchId);
+    if (inflight) return inflight;
+    const run = (async () => {
+      const current = findMatch.get(match.matchId) ?? match;
+      const rawStats = parseStats(current.stats);
+      const stats = ensureActionCounts(rawStats, current.history);
+      const backfilled = rawStats.actions === undefined;
+      const finishedAt = current.finishedAt && current.finishedAt > 0 ? current.finishedAt : Date.now();
+      if (!current.finishedAt) {
+        db.run("UPDATE matches SET finishedAt=? WHERE matchId=? AND finishedAt IS NULL", [
+          finishedAt,
+          current.matchId,
+        ]);
+      }
+      if (stats.finalized) {
+        if (backfilled) {
+          db.run("UPDATE matches SET stats=? WHERE matchId=?", [JSON.stringify(stats), current.matchId]);
+        }
+        return buildSummary(current, knownSnapshot.view.seats, stats, finishedAt);
+      }
+      const tokens = JSON.parse(current.tokens) as Partial<Record<Seat, string>>;
+      const scores: Partial<Record<Seat, StoredSeatScore>> = { ...stats.scores };
+      let allSucceeded = true;
+      for (const seat of knownSnapshot.view.seats) {
+        let seatSnapshot: Snapshot | null = null;
+        if (seat === knownSeat) {
+          seatSnapshot = knownSnapshot;
+        } else {
+          const seatToken = tokens[seat];
+          if (!seatToken) {
+            allSucceeded = false;
+            continue;
+          }
+          try {
+            seatSnapshot = await engine<Snapshot>(`/${current.matchId}`, seatToken);
+          } catch {
+            allSucceeded = false;
+            continue;
+          }
+        }
+        if (!seatSnapshot.view.status.finished) {
+          allSucceeded = false;
+          continue;
+        }
+        scores[seat] = {
+          points: yourPoints(seatSnapshot.view, catalog),
+          scoreCards: pile(seatSnapshot.view, "score", seat).count,
+          bonusPoints: bonusPoints(seatSnapshot.view, seat, catalog),
+        };
+      }
+      const latest = findMatch.get(current.matchId) ?? current;
+      const latestStats = ensureActionCounts(parseStats(latest.stats), latest.history);
+      const resolvedFinishedAt =
+        latest.finishedAt && latest.finishedAt > 0 ? latest.finishedAt : finishedAt;
+      if (allSucceeded) {
+        const nextStats: StoredStats = {
+          ...latestStats,
+          scores: { ...latestStats.scores, ...scores },
+          finalized: true,
+        };
+        db.run("UPDATE matches SET stats=?, finishedAt=COALESCE(finishedAt, ?) WHERE matchId=?", [
+          JSON.stringify(nextStats),
+          resolvedFinishedAt,
+          current.matchId,
+        ]);
+        return buildSummary(latest, knownSnapshot.view.seats, nextStats, resolvedFinishedAt);
+      }
+      return buildSummary(
+        latest,
+        knownSnapshot.view.seats,
+        { ...latestStats, scores: { ...latestStats.scores, ...scores } },
+        resolvedFinishedAt,
+      );
+    })();
+    finalizing.set(match.matchId, run);
+    void run.finally(() => {
+      if (finalizing.get(match.matchId) === run) finalizing.delete(match.matchId);
+    });
+    return run;
+  }
+
   function display(row: SeatRow, viewer: Seat): Player {
     const kind = row.kind === "bot" ? "bot" : row.owner ? "human" : "open";
     if (row.seat === viewer) return { name: "You", kind };
     if (kind === "bot") return { name: playerName[row.seat], kind };
     return { name: row.name ?? `Friend ${seatOrder.indexOf(row.seat)}`, kind };
   }
-  function decorate(snapshot: Snapshot, viewer: Seat, match: MatchRow): Game {
+  function decorate(snapshot: Snapshot, viewer: Seat, match: MatchRow, summary?: MatchSummary): Game {
     const rows = seatsOf.all(match.matchId);
     const players = Object.fromEntries(rows.map((row) => [row.seat, display(row, viewer)]));
     const history = (JSON.parse(match.history) as string[]).map((line) =>
@@ -269,6 +517,7 @@ export function matches(
       extensions: JSON.parse(match.extensions),
       players,
       moves: match.moves,
+      ...(snapshot.view.status.finished && summary ? { summary } : {}),
     };
     const lastChoice = lastChoices.get(match.matchId);
     if (lastChoice && lastChoice.moves === match.moves) game.lastChoice = lastChoice;
@@ -328,10 +577,12 @@ export function matches(
       ).token;
     db.transaction(() => {
       leave(key);
-      db.run("INSERT INTO matches (matchId,tokens,extensions) VALUES (?,?,?)", [
+      db.run("INSERT INTO matches (matchId,tokens,extensions,startedAt,stats) VALUES (?,?,?,?,?)", [
         matchId,
         JSON.stringify(tokens),
         JSON.stringify(enabled),
+        Date.now(),
+        JSON.stringify({ actions: {} }),
       ]);
       seats.forEach((seat, i) => {
         const friend = i > 0 && i <= friends;
@@ -369,11 +620,17 @@ export function matches(
 
   async function state(key: string): Promise<Game | null> {
     const player = findPlayer.get(key);
-    const match = player && findMatch.get(player.matchId);
+    let match = player && findMatch.get(player.matchId);
     if (!player || !match || match.closed) return null;
     const token = JSON.parse(match.tokens)[player.seat];
     try {
-      return decorate(await engine<Snapshot>(`/${match.matchId}`, token), player.seat, match);
+      const snapshot = await engine<Snapshot>(`/${match.matchId}`, token);
+      let summary: MatchSummary | undefined;
+      if (snapshot.view.status.finished) {
+        summary = await finalizeSummary(match, player.seat, snapshot);
+        match = findMatch.get(match.matchId) ?? match;
+      }
+      return decorate(snapshot, player.seat, match, summary);
     } catch (err) {
       if (isStaleEngineError(err)) {
         retire(match.matchId);
@@ -501,13 +758,21 @@ export function matches(
         ...command,
         commandId: crypto.randomUUID(),
       });
+      const fresh = findMatch.get(match.matchId) ?? match;
+      const prevHistory = parseHistory(fresh.history);
       const line = describe(action, snapshot.view, catalog);
-      const history = line ? [line, ...JSON.parse(match.history)] : JSON.parse(match.history);
-      db.run("UPDATE matches SET history=?, moves=moves+1 WHERE matchId=?", [
+      const history = line ? [line, ...prevHistory] : prevHistory;
+      const nextStats = incrementAction(
+        ensureActionCounts(parseStats(fresh.stats), prevHistory),
+        seat,
+        action,
+      );
+      db.run("UPDATE matches SET history=?, moves=moves+1, stats=? WHERE matchId=?", [
         JSON.stringify(history),
+        JSON.stringify(nextStats),
         match.matchId,
       ]);
-      const updated = findMatch.get(match.matchId) as MatchRow;
+      let updated = findMatch.get(match.matchId) as MatchRow;
       if (action.type === "answer" && !result.view.status.finished) {
         const { base } = parsePrompt(action.choice.prompt);
         const skipped = !selected?.length || (base === "echoes.foreseen_dogma" && selected[0] === "no");
@@ -520,9 +785,14 @@ export function matches(
       } else {
         lastChoices.delete(match.matchId);
       }
+      let summary: MatchSummary | undefined;
+      if (result.view.status.finished) {
+        summary = await finalizeSummary(updated, seat, result);
+        updated = findMatch.get(match.matchId) as MatchRow;
+      }
       notify(match.matchId);
       // Bot responses include its private cards. Re-project the match for this player every time.
-      return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated);
+      return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated, summary);
     });
   }
   return { start, state, join, fill, move, watch, close: () => db.close() };
