@@ -4,6 +4,7 @@ type Match = {
   seats: Seat[];
   codes: Record<string, Seat>;
   hands: Record<string, string[]>;
+  scores: Record<string, string[]>;
   active: number;
   version: number;
   seq: number;
@@ -21,6 +22,8 @@ export function fakeEngine({ opening = false } = {}) {
   const matches = new Map<string, Match>();
   const tokens = new Map<string, { matchId: string; seat: Seat }>();
   const failures = new Map<string, { status: number; code: string }>();
+  const seatFailures = new Map<string, { status: number; code: string }>();
+  const reads = new Map<string, number>();
   const random = () => crypto.randomUUID().replaceAll("-", "");
   function snapshot(matchId: string, viewer: Seat): Snapshot {
     const m = matches.get(matchId) as Match;
@@ -53,6 +56,17 @@ export function fakeEngine({ opening = false } = {}) {
             ...(seat === viewer ? { cards: m.hands[seat] } : {}),
             attrs: {},
           },
+          ...(m.scores[seat]?.length
+            ? [
+                {
+                  zone: "score",
+                  seat,
+                  count: m.scores[seat].length,
+                  ...(seat === viewer ? { cards: m.scores[seat] } : {}),
+                  attrs: {},
+                },
+              ]
+            : []),
           ...(setup || !m.boards[seat].length
             ? []
             : [{ zone: "board", seat, key: "red", count: 1, cards: m.boards[seat], attrs: {} }]),
@@ -92,6 +106,7 @@ export function fakeEngine({ opening = false } = {}) {
           seats: body.seats,
           codes,
           hands,
+          scores: Object.fromEntries(body.seats.map((seat: Seat) => [seat, []])),
           active: 0,
           version: 1,
           seq: 1,
@@ -116,6 +131,9 @@ export function fakeEngine({ opening = false } = {}) {
       }
       const auth = tokens.get(req.headers.get("authorization")?.slice(7) ?? "");
       if (!auth || auth.matchId !== parts[1]) return fail(401, "UNAUTHORIZED");
+      const seatFailure = seatFailures.get(`${parts[1]}:${auth.seat}`);
+      if (seatFailure && parts.length === 2) return fail(seatFailure.status, seatFailure.code);
+      if (parts.length === 2) reads.set(parts[1], (reads.get(parts[1]) ?? 0) + 1);
       if (parts[2] === "commands" && body.action?.type === "initial_meld") {
         const hand = match.hands[auth.seat];
         if (match.committed[auth.seat] || !hand.includes(body.action.card))
@@ -143,6 +161,19 @@ export function fakeEngine({ opening = false } = {}) {
       if (failure) failures.set(matchId, failure);
       else failures.delete(matchId);
     },
+    setSeatFailure: (matchId: string, seat: Seat, failure: { status: number; code: string } | null) => {
+      const key = `${matchId}:${seat}`;
+      if (failure) seatFailures.set(key, failure);
+      else seatFailures.delete(key);
+    },
+    setScores: (matchId: string, scores: Partial<Record<Seat, string[]>>) => {
+      const match = matches.get(matchId);
+      if (!match) return;
+      for (const [seat, cards] of Object.entries(scores)) {
+        if (cards) match.scores[seat] = [...cards];
+      }
+    },
+    getReads: (matchId: string) => reads.get(matchId) ?? 0,
     stop: () => server.stop(true),
   };
 }
