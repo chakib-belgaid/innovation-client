@@ -80,6 +80,11 @@ export function ChristmasScene() {
               <div className="xmas-tree-star" />
             </div>
           </div>
+          <div className="xmas-characters-wrap">
+            <div className="xmas-characters-bounce" />
+            <div className="xmas-characters-shadow" />
+            <div className="xmas-characters-art" />
+          </div>
         </div>
       </div>
 

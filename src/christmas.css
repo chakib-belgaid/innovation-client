@@ -250,6 +250,63 @@
   mix-blend-mode: screen;
   opacity: var(--tree-glow, 0.92);
 }
+.xmas-characters-wrap {
+  position: absolute;
+  left: 47.2%;
+  bottom: 6%;
+  width: 17%;
+  aspect-ratio: 578 / 760;
+  pointer-events: none;
+}
+.xmas-characters-bounce {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  bottom: -6%;
+  height: 20%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgb(255 190 96 / 0.34) 0%,
+    rgb(245 148 64 / 0.14) 50%,
+    transparent 76%
+  );
+  mix-blend-mode: screen;
+  opacity: var(--tree-glow, 0.92);
+  transition: opacity 1.2s ease;
+}
+.xmas-characters-shadow {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: -1.6%;
+  height: 7.5%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgb(4 12 20 / 0.72) 0%,
+    rgb(6 18 26 / 0.36) 54%,
+    transparent 80%
+  );
+  filter: blur(3.5px);
+}
+.xmas-characters-art {
+  position: absolute;
+  inset: 0;
+  background: url("/art/christmas-layer-characters.webp") center bottom / contain no-repeat;
+  filter: var(--village-filter, brightness(0.86)) drop-shadow(0 6px 14px rgb(4 12 20 / 0.48));
+  transform-origin: 50% 100%;
+  transition: filter 1.2s ease;
+}
+.xmas-scene[data-sky-phase="night"] .xmas-characters-art {
+  filter: brightness(0.81) contrast(1.05) saturate(0.96) drop-shadow(0 0 12px rgb(255 194 102 / 0.24))
+    drop-shadow(0 6px 16px rgb(3 10 18 / 0.58));
+}
+.xmas-scene[data-sky-phase="dusk"] .xmas-characters-art,
+.xmas-scene[data-sky-phase="dawn"] .xmas-characters-art {
+  filter: brightness(0.86) sepia(0.06) saturate(1.04) drop-shadow(0 0 10px rgb(255 186 106 / 0.2))
+    drop-shadow(0 6px 14px rgb(4 12 20 / 0.46));
+}
 .xmas-pines {
   inset: -36px -20px -36px -76px;
   transform: translate3d(calc(var(--px, 0) * -42px), calc(var(--py, 0) * -18px), 0);
@@ -465,17 +522,17 @@
 @media (max-width: 760px) and (orientation: portrait) {
   .xmas-scene {
     bottom: auto;
-    height: 62%;
+    height: 52%;
   }
   .xmas-sun {
     left: calc(64% + (var(--sun-x, 58%) - 58%) * 0.45);
     top: calc(18% + var(--sun-y, 20%) * 0.45);
-    width: 68px;
+    width: 60px;
   }
   .xmas-moon {
     left: calc(64% + (var(--moon-x, 58%) - 58%) * 0.45);
     top: calc(18% + var(--moon-y, 20%) * 0.45);
-    width: 56px;
+    width: 50px;
   }
   .xmas-mountains-art {
     background-position: 56% 58%;
@@ -484,14 +541,19 @@
     left: 74%;
     transform: translateX(-74%);
   }
+  .xmas-characters-wrap {
+    left: 55.5%;
+    bottom: 22.2%;
+    width: 12.2%;
+  }
   .xmas-pines {
-    inset: -24px 0 -24px -120px;
+    inset: -24px 0 -24px -185px;
   }
   .xmas-pines-art {
     background-position: left bottom;
   }
   [data-theme="christmas"] .shade {
-    background: linear-gradient(#061c1a99 0%, transparent 14% 38%, #061c1ab3 52%, #061c1a 63%);
+    background: linear-gradient(#061c1a99 0%, transparent 14% 34%, #061c1ab3 45%, #061c1a 54%);
   }
   [data-theme="christmas"] .title-block {
     padding-bottom: max(42px, 8svh);
@@ -508,6 +570,8 @@
   .xmas-village-art,
   .xmas-tree-glow,
   .xmas-tree-bounce,
+  .xmas-characters-bounce,
+  .xmas-characters-art,
   .xmas-pines-art {
     transition: none;
   }

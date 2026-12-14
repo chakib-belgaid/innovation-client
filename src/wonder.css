@@ -253,6 +253,63 @@
   opacity: var(--tree-glow, 0.9);
   transition: opacity 1.2s ease;
 }
+.wonder-characters-wrap {
+  position: absolute;
+  left: 63.2%;
+  bottom: 35.6%;
+  width: 15.2%;
+  aspect-ratio: 628 / 760;
+  pointer-events: none;
+}
+.wonder-characters-bounce {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -6%;
+  height: 22%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 48%,
+    rgb(255 204 122 / 0.38) 0%,
+    rgb(245 154 78 / 0.16) 50%,
+    transparent 78%
+  );
+  mix-blend-mode: screen;
+  opacity: var(--tree-glow, 0.9);
+  transition: opacity 1.2s ease;
+}
+.wonder-characters-shadow {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: -1.8%;
+  height: 8.5%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgb(10 10 24 / 0.68) 0%,
+    rgb(14 14 32 / 0.34) 55%,
+    transparent 80%
+  );
+  filter: blur(3px);
+}
+.wonder-characters-art {
+  position: absolute;
+  inset: 0;
+  background: url("/art/wonder-layer-characters.webp") center bottom / contain no-repeat;
+  filter: var(--village-filter, brightness(0.88)) drop-shadow(0 6px 14px rgb(12 10 26 / 0.45));
+  transform-origin: 50% 100%;
+  transition: filter 1.2s ease;
+}
+.wonder-scene[data-sky-phase="night"] .wonder-characters-art {
+  filter: brightness(0.8) contrast(1.05) saturate(0.94) drop-shadow(0 0 12px rgb(255 198 112 / 0.24))
+    drop-shadow(0 6px 14px rgb(8 8 22 / 0.55));
+}
+.wonder-scene[data-sky-phase="dusk"] .wonder-characters-art,
+.wonder-scene[data-sky-phase="dawn"] .wonder-characters-art {
+  filter: brightness(0.86) sepia(0.08) saturate(1.05) drop-shadow(0 0 10px rgb(255 186 112 / 0.22))
+    drop-shadow(0 6px 14px rgb(14 10 24 / 0.45));
+}
 .wonder-petals {
   overflow: hidden;
   opacity: 0.85;
@@ -297,6 +354,11 @@
     left: 65%;
     transform: translateX(-65%);
   }
+  .wonder-characters-wrap {
+    left: 60.5%;
+    bottom: 44.5%;
+    width: 12.5%;
+  }
   .wonder-blossom {
     inset: -26px 0 0 -58px;
   }
@@ -313,6 +375,8 @@
   .wonder-water-glaze,
   .wonder-water-sheen,
   .wonder-lantern-glow,
+  .wonder-characters-bounce,
+  .wonder-characters-art,
   .wonder-blossom-art {
     transition: none;
   }
