@@ -20,6 +20,10 @@ import {
   Landmark,
   Gem,
   Scale,
+  SkipBack,
+  StepBack,
+  StepForward,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Face, SetBadge, Stack, SymbolIcon, useCards } from "./cards";
@@ -86,8 +90,95 @@ type TableProps = {
   start: () => void;
   /** Present when bots play every seat: the host watches and can pause or speed them up. */
   autopilot?: Autopilot;
+  /** Present while a finished game is watched back: `game` is the position after action `at`. */
+  replay?: ReplayControls;
+  /** Starts watching a finished game back. */
+  watchBack?: () => void;
 };
 export type Autopilot = { paused: boolean; pause: () => void; fast: boolean; speed: () => void };
+export type ReplayControls = {
+  at: number;
+  total: number;
+  playing: boolean;
+  fast: boolean;
+  first: () => void;
+  previous: () => void;
+  play: () => void;
+  next: () => void;
+  speed: () => void;
+  seek: (at: number) => void;
+  exit: () => void;
+};
+
+/** Steps through a finished game like a video: action by action, or played at a steady pace. */
+function ReplayBar({ replay }: { replay: ReplayControls }) {
+  const { at, total, playing } = replay;
+  return (
+    <fieldset className="replay" aria-label="Replay">
+      <div className="replay-buttons">
+        <button
+          type="button"
+          className="circle"
+          aria-label="Back to the start"
+          title="Back to the start"
+          disabled={at === 0}
+          onClick={replay.first}
+        >
+          <SkipBack />
+        </button>
+        <button
+          type="button"
+          className="circle"
+          aria-label="Previous action"
+          title="Previous action"
+          disabled={at === 0}
+          onClick={replay.previous}
+        >
+          <StepBack />
+        </button>
+        <button
+          type="button"
+          className="circle"
+          aria-label={playing ? "Pause replay" : "Play replay"}
+          title={playing ? "Pause" : "Play"}
+          onClick={replay.play}
+        >
+          {playing ? <Pause /> : <Play />}
+        </button>
+        <button
+          type="button"
+          className="circle"
+          aria-label="Next action"
+          title="Next action"
+          disabled={at === total}
+          onClick={replay.next}
+        >
+          <StepForward />
+        </button>
+        <button
+          type="button"
+          className="circle"
+          aria-label="Fast replay"
+          title={replay.fast ? "Full speed" : "Normal speed"}
+          aria-pressed={replay.fast}
+          onClick={replay.speed}
+        >
+          <FastForward />
+        </button>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={total}
+        value={at}
+        aria-label="Action"
+        aria-valuetext={`Action ${at} of ${total}`}
+        onChange={(e) => replay.seek(Number(e.currentTarget.value))}
+      />
+      <small>{at === 0 ? `Start · ${total} actions` : `Action ${at} of ${total}`}</small>
+    </fieldset>
+  );
+}
 type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string; owner?: Seat };
 type Panel =
   | Inspect
@@ -1091,6 +1182,8 @@ export function Table({
   guide,
   start,
   autopilot,
+  replay,
+  watchBack,
 }: TableProps) {
   const c = useCards();
   const { view: v, legalActions: actions } = game;
@@ -1101,14 +1194,14 @@ export function Table({
   const name = (seat: Seat) => nameOf(game, seat);
   const absent = game.players?.[actor]?.kind === "open";
   const spectator = !!game.spectator;
-  const whose = actor === v.viewer && !spectator ? "Your bot" : name(actor);
+  const mine = actor === v.viewer && !spectator;
+  // Watching a game back, the viewer's own turns were theirs, unless a bot played their seat.
+  const whose = !mine ? name(actor) : game.players?.[v.viewer]?.kind === "bot" ? "Your bot" : null;
   // A spectator follows the host's seat, which is not theirs.
   const own = spectator ? `${name(v.viewer)}’s` : "Your";
   const botStatus = absent
     ? `Waiting for ${name(actor)} to join`
-    : v.pending
-      ? `${whose}’s choice`
-      : `${whose}’s turn`;
+    : `${whose ? `${whose}’s` : "Your"} ${v.pending ? "choice" : "turn"}`;
   const rivals = v.seats.filter((s) => s !== v.viewer);
   // A manual selection stays visible for this turn. Otherwise follow whichever bot acts next.
   const [inspection, inspect] = useState<{ seat: Seat; turn: number } | null>(null);
@@ -1164,6 +1257,7 @@ export function Table({
           {!setup && !v.status.finished && (
             <small>
               {spectator && "Spectating · "}
+              {replay && "Replay · "}
               Turn {turn.turnNumber} · {turn.actionsRemaining}{" "}
               {turn.actionsRemaining === 1 ? "action" : "actions"}
             </small>
@@ -1375,7 +1469,15 @@ export function Table({
                   )}
                 </div>
                 <div className="actions">
-                  {v.status.finished ? (
+                  {replay ? (
+                    <>
+                      <ReplayBar replay={replay} />
+                      <button type="button" className="gold" onClick={replay.exit}>
+                        <X />
+                        Exit replay
+                      </button>
+                    </>
+                  ) : v.status.finished ? (
                     <button type="button" className="gold" onClick={() => reviewGame(false)}>
                       View result
                     </button>
@@ -1556,8 +1658,15 @@ export function Table({
           hide={() => hide(game.streamSeq)}
         />
       )}
-      {v.status.finished && !review && (
-        <Endgame game={game} busy={busy} start={start} menu={menu} close={() => reviewGame(true)} />
+      {v.status.finished && !review && !replay && (
+        <Endgame
+          game={game}
+          busy={busy}
+          start={start}
+          menu={menu}
+          close={() => reviewGame(true)}
+          watchBack={watchBack}
+        />
       )}
     </main>
   );

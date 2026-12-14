@@ -38,8 +38,13 @@ export function fakeEngine({ opening = false } = {}) {
     | ((info: { matchId: string; seat: Seat; kind: "read" | "command" }) => Promise<void> | void)
     | null = null;
   const random = () => crypto.randomUUID().replaceAll("-", "");
-  function snapshot(matchId: string, viewer: Seat): Snapshot {
-    const m = matches.get(matchId) as Match;
+  // Each committed action and the position after it, for watching a finished match back.
+  const steps = new Map<string, { seat: Seat | null; action: unknown; position: Match }[]>();
+  const record = (matchId: string, seat: Seat | null, action: unknown) => {
+    const position = structuredClone(matches.get(matchId) as Match);
+    steps.set(matchId, [...(steps.get(matchId) ?? []), { seat, action, position }]);
+  };
+  function snapshot(matchId: string, viewer: Seat, m = matches.get(matchId) as Match): Snapshot {
     const finished = m.drawn >= 10;
     const setup = m.seats.some((seat) => !m.committed[seat]);
     const mine = !finished && !setup && m.seats[m.active] === viewer;
@@ -163,6 +168,7 @@ export function fakeEngine({ opening = false } = {}) {
           boards: Object.fromEntries(body.seats.map((seat: Seat) => [seat, []])),
           committed: Object.fromEntries(body.seats.map((seat: Seat) => [seat, !opening])),
         });
+        record(matchId, null, null);
         const joinCodes = Object.fromEntries(Object.entries(codes).map(([code, seat]) => [seat, code]));
         return Response.json({ matchId, joinCodes });
       }
@@ -183,6 +189,19 @@ export function fakeEngine({ opening = false } = {}) {
       const seatFailure = seatFailures.get(`${parts[1]}:${auth.seat}`);
       if (seatFailure && parts.length === 2) return fail(seatFailure.status, seatFailure.code);
       if (parts[2] === "public") return Response.json(publicSnapshot(parts[1]));
+      if (parts[2] === "replay" && parts[3] === "frames") {
+        if (match.drawn < 10) return fail(409, "MATCH_NOT_FINISHED");
+        return Response.json({
+          matchId: parts[1],
+          viewer: auth.seat,
+          frames: (steps.get(parts[1]) ?? []).map(({ seat, action, position }, seq) => ({
+            seq,
+            seat,
+            action,
+            view: snapshot(parts[1], auth.seat, position).view,
+          })),
+        });
+      }
       if (parts.length === 2) reads.set(parts[1], (reads.get(parts[1]) ?? 0) + 1);
       if (parts[2] === "commands" && body.action?.type === "initial_meld") {
         const hand = match.hands[auth.seat];
@@ -193,11 +212,15 @@ export function fakeEngine({ opening = false } = {}) {
         match.committed[auth.seat] = true;
         match.version++;
         match.seq++;
+        record(parts[1], auth.seat, body.action);
       } else if (parts[2] === "commands" && match.pending && body.resolutionId === "res_fake") {
         if (match.pending.seat !== auth.seat) return fail(409, "NOT_YOUR_TURN");
         match.pending = null;
         match.version++;
         match.seq++;
+        // An answer completes the command it belongs to, as in the engine.
+        const last = steps.get(parts[1])?.at(-1);
+        if (last) last.position = structuredClone(match);
       } else if (parts[2] === "commands") {
         if (match.seats[match.active] !== auth.seat || match.drawn >= 10)
           return fail(409, "NOT_YOUR_TURN");
@@ -206,6 +229,7 @@ export function fakeEngine({ opening = false } = {}) {
         match.active = (match.active + 1) % match.seats.length;
         match.version++;
         match.seq++;
+        record(parts[1], auth.seat, body.action);
       }
       if (beforeResponse) {
         await beforeResponse({

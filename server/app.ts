@@ -51,6 +51,7 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
       });
     try {
       if (pathname === "/api/game" && req.method === "GET") return reply(await games.state(key));
+      if (pathname === "/api/replay" && req.method === "GET") return reply(await games.replay(key));
       if (pathname === "/api/events" && req.method === "GET") {
         server.timeout(req, 0);
         return events(req, key);
