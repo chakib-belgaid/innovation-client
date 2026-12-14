@@ -176,3 +176,29 @@ test("each view counts the moves made at the table, so a browser can tell it mis
   expect(sam.moves).toBe(3);
   expect(((await api.state("host")) as Game).moves).toBe(3);
 });
+
+test("stale matches with RULESET_MISMATCH or MATCH_NOT_FOUND retire cleanly instead of blocking the menu", async () => {
+  const host = await api.start("stale-host", [], 2, 1, "Chakib");
+  const invite = token(host, "bot");
+
+  // Unrelated 500 error still surfaces and does not retire the match.
+  engine.setFailure(host.view.matchId, { status: 500, code: "INTERNAL_ERROR" });
+  await expect(api.state("stale-host")).rejects.toThrow("INTERNAL_ERROR");
+  engine.setFailure(host.view.matchId, null);
+  expect((await api.state("stale-host"))?.view.matchId).toBe(host.view.matchId);
+
+  // RULESET_MISMATCH retires the table so state() returns null and stale invites return 410.
+  engine.setFailure(host.view.matchId, { status: 500, code: "RULESET_MISMATCH" });
+  expect(await api.state("stale-host")).toBeNull();
+  engine.setFailure(host.view.matchId, null);
+  expect(await api.state("stale-host")).toBeNull();
+  await expect(api.join("late-friend", invite, "Mia")).rejects.toMatchObject({ status: 410 });
+
+  // Same for an invite arriving first when the engine rejects with MATCH_NOT_FOUND.
+  const host2 = await api.start("stale-host-2", [], 2, 1, "Chakib");
+  const invite2 = token(host2, "bot");
+  engine.setFailure(host2.view.matchId, { status: 404, code: "MATCH_NOT_FOUND" });
+  await expect(api.join("late-friend-2", invite2, "Mia")).rejects.toMatchObject({ status: 410 });
+  engine.setFailure(host2.view.matchId, null);
+  expect(await api.state("stale-host-2")).toBeNull();
+});
