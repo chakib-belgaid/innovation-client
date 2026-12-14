@@ -5,7 +5,12 @@ import type { Action, Card, View } from "../src/model";
 
 export type Plugin = {
   manifest: { id: string };
-  config?: { achievements?: { special?: string[] } };
+  config?: {
+    ages?: { max?: number };
+    achievements?: { special?: string[]; targetByPlayerCount?: Record<string, number> };
+    /** Achievements an expansion adds to the base target. */
+    achievementTargetDelta?: number;
+  };
   cards?: {
     id: string;
     age: number;

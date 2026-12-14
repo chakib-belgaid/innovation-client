@@ -226,3 +226,70 @@ dialog:has(.game-setup) {
   color: #d5cfc4;
   font-size: 14px;
 }
+.rules {
+  display: grid;
+  gap: 10px;
+}
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rule-label {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-right: auto;
+}
+.rule-label strong {
+  font: 600 17px var(--display);
+}
+.rule-label small {
+  color: #d5cfc4;
+  font-size: 13px;
+}
+.rule:has(.rule-reset) .rule-label small {
+  color: var(--gold);
+}
+.rule-reset {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  color: #d5cfc4;
+}
+.rule-reset:hover:enabled {
+  background: #ffffff13;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 3px;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #101421;
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  min-height: 34px;
+  border-radius: 6px;
+}
+.stepper button:hover:enabled {
+  background: #ffffff13;
+}
+.stepper output {
+  min-width: 34px;
+  text-align: center;
+  font: 600 17px var(--display);
+}
+.rules-note {
+  margin: 0;
+  color: #d5cfc4;
+  font-size: 14px;
+}

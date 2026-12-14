@@ -63,7 +63,7 @@ bun install --frozen-lockfile
 bun run start
 ```
 
-Open `http://127.0.0.1:4173/` and choose **New Game**. Select 2–4 players, choose how many seats are bots vs. friends, pick any combination of extensions, and choose **Start game**.
+Open `http://127.0.0.1:4173/` and choose **New Game**. Select 2–4 players, choose how many seats are bots vs. friends, pick any combination of extensions, and choose **Start game**. Under **Rules** you can change the achievements needed to win (the final number, expansions included) and the highest age in play; lower values make short games for testing endgames.
 
 - **Opponent boards** follow the active player; select any opponent tab to inspect their board for the rest of the turn. Each seat keeps a consistent color, name, and emblem across every screen.
 - **Continue / Replace game:** Each browser profile keeps one active match per server port. Closing **New Game** preserves an active match; **Replace game** confirms a fresh deal. Clearing browser cookies drops access to the saved seat.

@@ -87,8 +87,22 @@ export async function readCatalog(root: string, plugins: readonly Plugin[]): Pro
         stats.available++;
       }
     }
+    const base = plugins.find((plugin) => plugin.manifest.id === "base")?.config;
+    const rules =
+      base?.ages?.max && base.achievements?.targetByPlayerCount
+        ? {
+            maxAge: base.ages.max,
+            achievementsByPlayers: { ...base.achievements.targetByPlayerCount },
+            targetDelta: Object.fromEntries(
+              plugins
+                .filter((plugin) => (extensions as readonly string[]).includes(plugin.manifest.id))
+                .map((plugin) => [plugin.manifest.id, plugin.config?.achievementTargetDelta ?? 0]),
+            ),
+          }
+        : undefined;
     return {
       maxPlayers: seatOrder.length,
+      ...(rules ? { rules } : {}),
       cards,
       sets,
       special,

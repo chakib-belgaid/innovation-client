@@ -8,6 +8,7 @@ import {
   type Seat,
   type Play,
   type Game,
+  type GameRules,
   type MatchSummary,
   type Player,
   type SeatActionCounts,
@@ -21,6 +22,7 @@ import {
   seatOrder,
   pile,
   promptName,
+  ruleLimits,
   yourPoints,
 } from "../src/model";
 import { choose } from "./bot";
@@ -35,6 +37,7 @@ interface MatchRow {
   startedAt: number;
   finishedAt: number | null;
   stats: string;
+  rules: string;
 }
 type StoredSeatScore = {
   points: number;
@@ -261,6 +264,53 @@ export function selectedFriends(count: unknown, seats: number): number {
 
 const reserved = new Set(["you", ...Object.values(playerName).map((n) => n.toLowerCase())]);
 /** Display names are shown to every player at the table, so keep them short and plain. */
+/** Checks the rules a host changed. Missing keys keep the ruleset's defaults. */
+export function selectedRules(input: unknown): GameRules {
+  if (input === undefined || input === null) return {};
+  if (typeof input !== "object" || Array.isArray(input)) throw new Problem("Invalid game rules.", 400);
+  const given = input as Record<string, unknown>;
+  if (Object.keys(given).some((k) => !(k in ruleLimits))) throw new Problem("Invalid game rules.", 400);
+  const rules: GameRules = {};
+  for (const key of Object.keys(ruleLimits) as (keyof GameRules)[]) {
+    const value = given[key];
+    if (value === undefined || value === null) continue;
+    const { min, max } = ruleLimits[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
+      throw new Problem(
+        key === "achievements"
+          ? `Choose between ${min} and ${max} achievements to win.`
+          : `Choose a highest age between ${min} and ${max}.`,
+        400,
+      );
+    rules[key] = value;
+  }
+  return rules;
+}
+
+/**
+ * Engine config overrides. Only changed rules are sent. Expansions normally add to the
+ * achievement target, so a chosen target zeroes their additions and is the final number.
+ */
+export function rulesConfig(rules: GameRules, players: number, enabled: readonly Extension[] = []) {
+  const config: Record<string, Record<string, unknown>> = {};
+  const base: Record<string, unknown> = {};
+  if (rules.maxAge !== undefined) base.ages = { max: rules.maxAge };
+  if (rules.achievements !== undefined) {
+    base.achievements = { targetByPlayerCount: { [String(players)]: rules.achievements } };
+    for (const id of enabled) config[id] = { achievementTargetDelta: 0 };
+  }
+  if (Object.keys(base).length) config.base = base;
+  return Object.keys(config).length ? { config: { config } } : {};
+}
+
+function parseRules(raw: string | null | undefined): GameRules {
+  try {
+    return selectedRules(JSON.parse(raw || "{}"));
+  } catch {
+    return {};
+  }
+}
+
 export function cleanName(input: unknown): string {
   const name = typeof input === "string" ? input.normalize("NFC").replace(/\s+/g, " ").trim() : "";
   if (!name || [...name].length > 20 || /[\p{Cc}\p{Cf}@]/u.test(name))
@@ -291,7 +341,7 @@ export function matches(
     !!db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
   const fresh = !table("matches");
   db.run(
-    "CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0, startedAt INTEGER NOT NULL DEFAULT 0, finishedAt INTEGER, stats TEXT NOT NULL DEFAULT '{}')",
+    "CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, tokens TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', extensions TEXT NOT NULL DEFAULT '[]', closed INTEGER NOT NULL DEFAULT 0, moves INTEGER NOT NULL DEFAULT 0, startedAt INTEGER NOT NULL DEFAULT 0, finishedAt INTEGER, stats TEXT NOT NULL DEFAULT '{}', rules TEXT NOT NULL DEFAULT '{}')",
   );
   const hasMatchCol = (name: string) =>
     !!db.query("SELECT name FROM pragma_table_info('matches') WHERE name=?").get(name);
@@ -299,6 +349,7 @@ export function matches(
   if (!hasMatchCol("startedAt"))
     db.run("ALTER TABLE matches ADD COLUMN startedAt INTEGER NOT NULL DEFAULT 0");
   if (!hasMatchCol("finishedAt")) db.run("ALTER TABLE matches ADD COLUMN finishedAt INTEGER");
+  if (!hasMatchCol("rules")) db.run("ALTER TABLE matches ADD COLUMN rules TEXT NOT NULL DEFAULT '{}'");
   if (!hasMatchCol("stats")) {
     db.run("ALTER TABLE matches ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
     const existing = db
@@ -519,6 +570,8 @@ export function matches(
       moves: match.moves,
       ...(snapshot.view.status.finished && summary ? { summary } : {}),
     };
+    const rules = parseRules(match.rules);
+    if (Object.keys(rules).length) game.rules = rules;
     const lastChoice = lastChoices.get(match.matchId);
     if (lastChoice && lastChoice.moves === match.moves) game.lastChoice = lastChoice;
     const open = rows.filter((row) => row.kind === "human" && !row.owner && row.invite);
@@ -554,11 +607,13 @@ export function matches(
     count: unknown = 2,
     invited: unknown = 0,
     host?: unknown,
+    changes?: unknown,
   ) {
     const seats = selectedSeats(count);
     const friends = selectedFriends(invited, seats.length);
     const name = friends ? cleanName(host) : null;
     const enabled = selectExtensions(selection);
+    const rules = selectedRules(changes);
     if (enabled.some((id) => !catalog.sets[id]?.available))
       throw new Problem("Choose extensions that are installed on this table.", 400);
     const { matchId, joinCodes } = await engine<{ matchId: string; joinCodes: Record<Seat, string> }>(
@@ -568,6 +623,7 @@ export function matches(
         seats,
         plugins: ["base", ...enabled],
         ...(enabled.length > 1 ? { preset: "official" } : {}),
+        ...rulesConfig(rules, seats.length, enabled),
       },
     );
     const tokens: Partial<Record<Seat, string>> = {};
@@ -577,13 +633,17 @@ export function matches(
       ).token;
     db.transaction(() => {
       leave(key);
-      db.run("INSERT INTO matches (matchId,tokens,extensions,startedAt,stats) VALUES (?,?,?,?,?)", [
-        matchId,
-        JSON.stringify(tokens),
-        JSON.stringify(enabled),
-        Date.now(),
-        JSON.stringify({ actions: {} }),
-      ]);
+      db.run(
+        "INSERT INTO matches (matchId,tokens,extensions,startedAt,stats,rules) VALUES (?,?,?,?,?,?)",
+        [
+          matchId,
+          JSON.stringify(tokens),
+          JSON.stringify(enabled),
+          Date.now(),
+          JSON.stringify({ actions: {} }),
+          JSON.stringify(rules),
+        ],
+      );
       seats.forEach((seat, i) => {
         const friend = i > 0 && i <= friends;
         db.run("INSERT INTO seats (matchId,seat,kind,owner,invite,name) VALUES (?,?,?,?,?,?)", [
