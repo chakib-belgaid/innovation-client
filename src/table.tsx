@@ -1,5 +1,8 @@
 import {
   BookOpen,
+  FastForward,
+  Pause,
+  Play,
   Vault,
   Telescope,
   GalleryVerticalEnd,
@@ -81,7 +84,10 @@ type TableProps = {
   library: () => void;
   guide: () => void;
   start: () => void;
+  /** Present when bots play every seat: the host watches and can pause or speed them up. */
+  autopilot?: Autopilot;
 };
+export type Autopilot = { paused: boolean; pause: () => void; fast: boolean; speed: () => void };
 type Inspect = { kind: "inspect"; id: string; stack?: string[]; splay?: string; owner?: Seat };
 type Panel =
   | Inspect
@@ -1073,7 +1079,18 @@ function Decks({ v, draw, maxAge = Infinity }: { v: View; draw?: Action; maxAge?
   );
 }
 
-export function Table({ game, entries, send, fill, busy, menu, library, guide, start }: TableProps) {
+export function Table({
+  game,
+  entries,
+  send,
+  fill,
+  busy,
+  menu,
+  library,
+  guide,
+  start,
+  autopilot,
+}: TableProps) {
   const c = useCards();
   const { view: v, legalActions: actions } = game;
   const { turn } = v.store;
@@ -1082,11 +1099,12 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
   const actor = actingSeat(v);
   const name = (seat: Seat) => nameOf(game, seat);
   const absent = game.players?.[actor]?.kind === "open";
+  const whose = actor === v.viewer ? "Your bot" : name(actor);
   const botStatus = absent
     ? `Waiting for ${name(actor)} to join`
     : v.pending
-      ? `${name(actor)}’s choice`
-      : `${name(actor)}’s turn`;
+      ? `${whose}’s choice`
+      : `${whose}’s turn`;
   const rivals = v.seats.filter((s) => s !== v.viewer);
   // A manual selection stays visible for this turn. Otherwise follow whichever bot acts next.
   const [inspection, inspect] = useState<{ seat: Seat; turn: number } | null>(null);
@@ -1137,7 +1155,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
               : q
                 ? "Your choice"
                 : bot
-                  ? botStatus
+                  ? `${botStatus}${autopilot?.paused ? " · paused" : ""}`
                   : "Your turn"}
           {!setup && !v.status.finished && (
             <small>
@@ -1147,6 +1165,30 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           )}
         </div>
         <div className="tool-group">
+          {autopilot && !v.status.finished && (
+            <>
+              <button
+                className="circle"
+                type="button"
+                aria-label={autopilot.paused ? "Resume bots" : "Pause bots"}
+                title={autopilot.paused ? "Resume bots" : "Pause bots"}
+                aria-pressed={autopilot.paused}
+                onClick={autopilot.pause}
+              >
+                {autopilot.paused ? <Play /> : <Pause />}
+              </button>
+              <button
+                className="circle"
+                type="button"
+                aria-label="Fast bots"
+                title={autopilot.fast ? "Bots at full speed" : "Bots at normal speed"}
+                aria-pressed={autopilot.fast}
+                onClick={autopilot.speed}
+              >
+                <FastForward />
+              </button>
+            </>
+          )}
           {game.invites && !setup && (
             <button
               className="circle"
