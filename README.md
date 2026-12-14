@@ -110,16 +110,19 @@ Each browser signs in once. Changing `ADMIN_TOKEN` signs every browser out.
 
 ## Configuration
 
-| Variable          | Default                                            | Description                                                                                                 |
-| ----------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `INNOVATION_ROOT` | `../innovation`                                    | Built engine checkout (`@innovation/server`, `@innovation/card-sdk`) and local `objects/` bundle            |
-| `PLUGIN_PACK`     | `../innovation-plugins` (beside `INNOVATION_ROOT`) | Plugin pack directory, module file, or package specifier loaded via `loadPluginPack()`                      |
-| `ENGINE_URL`      | Unset                                              | Optional origin of an already-running, trusted engine HTTP server with matching plugins and official preset |
-| `PORT`            | `4173`                                             | HTTP port for the web client server                                                                         |
-| `HOST`            | `127.0.0.1`                                        | Bind address (`0.0.0.0` to accept LAN connections)                                                          |
-| `PUBLIC_URL`      | Unset                                              | External origin used for invite links and Host-header allowlisting                                          |
-| `DATA_DIR`        | `.data`                                            | Directory for local SQLite session and embedded engine databases (keep private)                             |
-| `ADMIN_TOKEN`     | Unset                                              | Turns on the admin dashboard at `/#admin`. Use a long random secret (at least 16 characters)                |
+| Variable              | Default                                            | Description                                                                                                 |
+| --------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `INNOVATION_ROOT`     | `../innovation`                                    | Built engine checkout (`@innovation/server`, `@innovation/card-sdk`) and local `objects/` bundle            |
+| `PLUGIN_PACK`         | `../innovation-plugins` (beside `INNOVATION_ROOT`) | Plugin pack directory, module file, or package specifier loaded via `loadPluginPack()`                      |
+| `ENGINE_URL`          | Unset                                              | Optional origin of an already-running, trusted engine HTTP server with matching plugins and official preset |
+| `PORT`                | `4173`                                             | HTTP port for the web client server                                                                         |
+| `HOST`                | `127.0.0.1`                                        | Bind address (`0.0.0.0` to accept LAN connections)                                                          |
+| `PUBLIC_URL`          | Unset                                              | External origin used for invite links and Host-header allowlisting                                          |
+| `DATA_DIR`            | `.data`                                            | Directory for local SQLite session and embedded engine databases (keep private)                             |
+| `ADMIN_TOKEN`         | Unset                                              | Turns on the admin dashboard at `/#admin`. Use a long random secret (at least 16 characters)                |
+| `DATABASE_URL`        | Unset                                              | Optional PostgreSQL URL (or `POSTGRES_HOST`) to snapshot SQLite across restarts and record finished replays |
+| `PERSIST_DEBOUNCE_MS` | `5000`                                             | Debounce interval in ms between PostgreSQL SQLite snapshot uploads                                          |
+| `COOKIE_NAME`         | `innovation_<PORT>`                                | Optional override for the HTTP session cookie name                                                          |
 
 ## Verification & Testing
 

@@ -4,6 +4,12 @@ import { loadRules } from "./rules";
 import { readCatalog } from "./catalog";
 import { matches } from "./matches";
 import { app } from "./app";
+import {
+  createPersistence,
+  createPostgresBackend,
+  resolveCookieName,
+  resolveDatabaseUrl,
+} from "./persist";
 
 const root = resolve(process.env.INNOVATION_ROOT ?? "../innovation");
 // Friends can only reach the table through an address the host chose to publish.
@@ -12,9 +18,31 @@ if (published && !["http:", "https:"].includes(published.protocol))
   throw Error("PUBLIC_URL must be an http or https address.");
 const data = resolve(process.env.DATA_DIR ?? ".data");
 mkdirSync(data, { recursive: true, mode: 0o700 });
+const externalEngine = process.env.ENGINE_URL?.trim().replace(/\/+$/, "") || null;
+const databaseUrl = resolveDatabaseUrl();
+const debounceRaw = process.env.PERSIST_DEBOUNCE_MS?.trim();
+const debounceMs = debounceRaw ? Number(debounceRaw) : 5000;
+if (!Number.isInteger(debounceMs) || debounceMs < 0) {
+  throw Error("PERSIST_DEBOUNCE_MS must be a non-negative integer.");
+}
+const persist = databaseUrl
+  ? createPersistence({
+      dataDir: data,
+      files: externalEngine ? ["sessions.sqlite"] : ["sessions.sqlite", "engine.sqlite"],
+      backend: createPostgresBackend(databaseUrl),
+      debounceMs,
+    })
+  : null;
+if (persist) {
+  const restored = await persist.initAndRestore();
+  console.log(
+    restored.length
+      ? `Restored SQLite snapshots from PostgreSQL: ${restored.join(", ")}`
+      : "PostgreSQL persistence enabled (starting fresh).",
+  );
+}
 const rules = await loadRules(root);
 const catalog = await readCatalog(root, rules.plugins);
-const externalEngine = process.env.ENGINE_URL?.trim().replace(/\/+$/, "") || null;
 const local = externalEngine ? null : await rules.start(join(data, "engine.sqlite"));
 const engineUrl = externalEngine ?? local?.url;
 if (!engineUrl) throw Error("No game engine URL available.");
@@ -24,9 +52,11 @@ if (adminToken && adminToken.length < 16) throw Error("ADMIN_TOKEN must be at le
 const games = matches(engineUrl, join(data, "sessions.sqlite"), catalog, {
   publicUrl: published?.origin,
   adminToken,
+  onMutate: persist ? () => persist.scheduleSnapshot() : undefined,
+  onFinished: persist ? (record) => persist.recordCompletedGame(record) : undefined,
 });
 const catalogJson = JSON.stringify(catalog);
-const cookie = `innovation_${process.env.PORT ?? "4173"}`;
+const cookie = resolveCookieName();
 const assets = new Map<string, string>();
 assets.set("/", "index.html");
 assets.set("/art/christmas-village.webp", "src/christmas.webp");
@@ -58,10 +88,29 @@ console.log(`Innovation is ready at ${server.url}`);
 if (published) console.log(`Invite links use ${published.origin}`);
 if (adminToken)
   console.log(`The admin dashboard is at ${published?.origin ?? server.url.origin}/#admin`);
-async function stop() {
-  await server.stop(true);
-  games.close();
-  await local?.stop();
+let stopping: Promise<void> | null = null;
+function stop() {
+  if (!stopping) {
+    stopping = (async () => {
+      try {
+        await server.stop(true);
+        await games.flush();
+        games.close();
+        await local?.stop();
+        if (persist) {
+          const uploaded = await persist.flushSnapshots();
+          await persist.close();
+          if (uploaded) console.log("Flushed final SQLite snapshots to PostgreSQL.");
+        }
+      } catch (err) {
+        console.error("Error during shutdown:", err instanceof Error ? err.message : String(err));
+        process.exitCode = 1;
+      } finally {
+        process.exit();
+      }
+    })();
+  }
+  return stopping;
 }
 process.once("SIGTERM", stop);
 process.once("SIGINT", stop);

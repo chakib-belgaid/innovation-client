@@ -30,6 +30,7 @@ import {
   yourPoints,
 } from "../src/model";
 import { choose } from "./bot";
+import type { CompletedGameRecord, ReplayBundle } from "./persist";
 
 interface MatchRow {
   matchId: string;
@@ -58,6 +59,7 @@ type StoredStats = {
   actions?: Partial<Record<Seat, SeatActionCounts>>;
   scores?: Partial<Record<Seat, StoredSeatScore>>;
   finalized?: boolean;
+  recorded?: boolean;
 };
 
 function emptyActionCounts(): SeatActionCounts {
@@ -357,7 +359,12 @@ export function matches(
   url: string,
   dbPath: string,
   catalog: Catalog,
-  options: { publicUrl?: string; adminToken?: string } = {},
+  options: {
+    publicUrl?: string;
+    adminToken?: string;
+    onMutate?: () => void;
+    onFinished?: (record: CompletedGameRecord) => Promise<void> | void;
+  } = {},
 ) {
   const db = new Database(dbPath, { create: true });
   const table = (name: string) =>
@@ -499,6 +506,79 @@ export function matches(
 
   // Deduplicates post-game score finalization independently of serial() to avoid re-entrant deadlocks.
   const finalizing = new Map<string, Promise<MatchSummary>>();
+  const recording = new Map<string, Promise<void>>();
+  let dbClosed = false;
+
+  function maybeRecordCompleted(
+    matchId: string,
+    knownSeat: Seat,
+    knownSnapshot: Snapshot,
+    summary: MatchSummary,
+  ) {
+    if (!options.onFinished || dbClosed || recording.has(matchId)) return;
+    const current = findMatch.get(matchId);
+    if (!current) return;
+    const stats = parseStats(current.stats);
+    if (stats.recorded) return;
+    const tokens = JSON.parse(current.tokens) as Partial<Record<Seat, string>>;
+    const token = tokens[knownSeat] ?? tokens.you;
+    if (!token) return;
+    const seatRows = seatsOf.all(matchId);
+    const seatKinds: Partial<Record<Seat, "human" | "bot">> = {};
+    for (const row of seatRows) {
+      seatKinds[row.seat] = row.kind === "bot" ? "bot" : "human";
+    }
+    const extensionsList = JSON.parse(current.extensions) as Extension[];
+    const rules = parseRules(current.rules);
+    const startedAt = current.startedAt || 0;
+    const finishedAt =
+      current.finishedAt && current.finishedAt > 0 ? current.finishedAt : summary.finishedAt;
+
+    const task = (async () => {
+      try {
+        const replayBundle = await engine<ReplayBundle>(`/${matchId}/replay`, token);
+        const record: CompletedGameRecord = {
+          matchId,
+          rulesetHash: replayBundle.rulesetHash,
+          plugins: replayBundle.plugins,
+          extensions: extensionsList,
+          rules,
+          playerCount: knownSnapshot.view.seats.length,
+          seatKinds,
+          winners: knownSnapshot.view.status.winners,
+          winReason: knownSnapshot.view.status.reason,
+          startedAt,
+          finishedAt,
+          summary,
+          replayBundle,
+        };
+        await options.onFinished?.(record);
+        if (!dbClosed) {
+          const latest = findMatch.get(matchId);
+          if (latest) {
+            const latestStats = parseStats(latest.stats);
+            if (!latestStats.recorded) {
+              db.run("UPDATE matches SET stats=? WHERE matchId=?", [
+                JSON.stringify({ ...latestStats, recorded: true }),
+                matchId,
+              ]);
+              options.onMutate?.();
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(
+          `Failed to record completed game ${matchId}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    })();
+    recording.set(matchId, task);
+    void task.finally(() => {
+      if (recording.get(matchId) === task) recording.delete(matchId);
+    });
+  }
+
   function finalizeSummary(
     match: MatchRow,
     knownSeat: Seat,
@@ -509,7 +589,7 @@ export function matches(
     if (inflight) return inflight;
     const run = (async () => {
       const { winners, reason } = knownSnapshot.view.status;
-      db.run("UPDATE matches SET outcome=? WHERE matchId=? AND outcome IS NULL", [
+      const outcomeChange = db.run("UPDATE matches SET outcome=? WHERE matchId=? AND outcome IS NULL", [
         JSON.stringify({ winners, reason }),
         match.matchId,
       ]);
@@ -518,17 +598,23 @@ export function matches(
       const stats = ensureActionCounts(rawStats, current.history);
       const backfilled = rawStats.actions === undefined;
       const finishedAt = current.finishedAt && current.finishedAt > 0 ? current.finishedAt : Date.now();
+      let mutated = outcomeChange.changes > 0;
       if (!current.finishedAt) {
         db.run("UPDATE matches SET finishedAt=? WHERE matchId=? AND finishedAt IS NULL", [
           finishedAt,
           current.matchId,
         ]);
+        mutated = true;
       }
       if (stats.finalized) {
         if (backfilled) {
           db.run("UPDATE matches SET stats=? WHERE matchId=?", [JSON.stringify(stats), current.matchId]);
+          mutated = true;
         }
-        return buildSummary(current, knownSnapshot.view.seats, stats, finishedAt);
+        if (mutated) options.onMutate?.();
+        const summary = buildSummary(current, knownSnapshot.view.seats, stats, finishedAt);
+        if (!stats.recorded) maybeRecordCompleted(current.matchId, knownSeat, knownSnapshot, summary);
+        return summary;
       }
       const tokens = JSON.parse(current.tokens) as Partial<Record<Seat, string>>;
       const scores: Partial<Record<Seat, StoredSeatScore>> = { ...stats.scores };
@@ -575,8 +661,12 @@ export function matches(
           resolvedFinishedAt,
           current.matchId,
         ]);
-        return buildSummary(latest, knownSnapshot.view.seats, nextStats, resolvedFinishedAt);
+        options.onMutate?.();
+        const summary = buildSummary(latest, knownSnapshot.view.seats, nextStats, resolvedFinishedAt);
+        maybeRecordCompleted(current.matchId, knownSeat, knownSnapshot, summary);
+        return summary;
       }
+      if (mutated) options.onMutate?.();
       return buildSummary(
         latest,
         knownSnapshot.view.seats,
@@ -614,6 +704,7 @@ export function matches(
       token = randomToken();
       db.run("UPDATE matches SET watch=? WHERE matchId=? AND watch IS NULL", [token, match.matchId]);
       token = findMatch.get(match.matchId)?.watch ?? token;
+      options.onMutate?.();
     }
     return `${options.publicUrl ?? ""}/#watch=${token}`;
   }
@@ -744,6 +835,7 @@ export function matches(
       });
       db.run("INSERT INTO players (key,matchId,seat) VALUES (?,?,?)", [key, matchId, "you"]);
     })();
+    options.onMutate?.();
     return (await state(key)) as Game;
   }
 
@@ -755,6 +847,7 @@ export function matches(
       db.run("DELETE FROM watchers WHERE matchId=?", [matchId]);
     })();
     lastChoices.delete(matchId);
+    options.onMutate?.();
     notify(matchId);
   }
 
@@ -876,6 +969,7 @@ export function matches(
           seat.seat,
         ]);
       }
+      options.onMutate?.();
       const loaded = await state(key);
       if (!loaded)
         throw new Problem("This table expired after a rules update. Ask the host for a new game.", 410);
@@ -896,6 +990,7 @@ export function matches(
       leave(key);
       db.run("INSERT OR REPLACE INTO watchers (key, matchId) VALUES (?, ?)", [key, match.matchId]);
     })();
+    options.onMutate?.();
     const loaded = await spectate(match.matchId);
     if (!loaded) throw new Problem("This table is no longer available.", 410);
     return loaded;
@@ -911,6 +1006,7 @@ export function matches(
       [player.matchId, seat ?? ""],
     );
     if (change.changes !== 1) throw new Problem("This seat is no longer open.");
+    options.onMutate?.();
     notify(player.matchId);
     const loaded = await state(key);
     if (!loaded) throw new Problem("This table expired after a rules update. Start a new game.", 410);
@@ -972,6 +1068,7 @@ export function matches(
       summary = await finalizeSummary(updated, seat, result);
       updated = findMatch.get(match.matchId) as MatchRow;
     }
+    options.onMutate?.();
     notify(match.matchId);
     return { result, updated, summary };
   }
@@ -1034,6 +1131,12 @@ export function matches(
         return line ? { view, line: named(line, players, player.seat) } : { view };
       }),
     };
+  }
+
+  async function flush() {
+    while (queues.size > 0 || finalizing.size > 0 || recording.size > 0) {
+      await Promise.allSettled([...queues.values(), ...finalizing.values(), ...recording.values()]);
+    }
   }
 
   // Admin: every table on this server. Only browsers signed in with ADMIN_TOKEN reach it.
@@ -1113,10 +1216,12 @@ export function matches(
       if (typeof token !== "string" || !token || !sameHash(sha256(token), adminHash))
         throw new Problem("That admin token is not right.", 403);
       db.run("INSERT OR REPLACE INTO admins (key, token) VALUES (?, ?)", [key, adminHash]);
+      options.onMutate?.();
       return admin.status(key);
     },
     signOut(key: string) {
       db.run("DELETE FROM admins WHERE key=?", [key]);
+      options.onMutate?.();
       return admin.status(key);
     },
     tables(key: string): { tables: AdminTable[] } {
@@ -1189,6 +1294,10 @@ export function matches(
     watch,
     replay,
     spectate: spectateByLink,
-    close: () => db.close(),
+    flush,
+    close: () => {
+      dbClosed = true;
+      db.close();
+    },
   };
 }
