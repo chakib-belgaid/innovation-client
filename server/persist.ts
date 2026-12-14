@@ -170,14 +170,14 @@ export function createPostgresBackend(databaseUrl: string): PersistenceBackend {
 
     async loadSnapshots(names) {
       if (!names.length) return {};
-      const list = [...names];
+      const wanted = new Set(names);
       const rows = await sql<{ name: string; payload: unknown; sha256: string }[]>`
         SELECT name, payload, sha256
         FROM innovation_sqlite_snapshots
-        WHERE name = ANY(${list})
       `;
       const out: Record<string, { payload: Uint8Array<ArrayBuffer>; sha256: string }> = {};
       for (const row of rows) {
+        if (!wanted.has(row.name)) continue;
         out[row.name] = {
           payload: toUint8Array(row.payload),
           sha256: row.sha256,
