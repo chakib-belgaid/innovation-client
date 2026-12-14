@@ -189,6 +189,34 @@ export function fakeEngine({ opening = false } = {}) {
       const seatFailure = seatFailures.get(`${parts[1]}:${auth.seat}`);
       if (seatFailure && parts.length === 2) return fail(seatFailure.status, seatFailure.code);
       if (parts[2] === "public") return Response.json(publicSnapshot(parts[1]));
+      if (parts[2] === "replay" && parts.length === 3) {
+        if (match.drawn < 10) return fail(409, "MATCH_NOT_FINISHED");
+        const cfg = created.get(parts[1]) as
+          | { plugins?: string[]; preset?: unknown; config?: unknown }
+          | undefined;
+        return Response.json({
+          matchId: parts[1],
+          rulesetHash: "fake_ruleset_hash_v1",
+          plugins: cfg?.plugins ?? ["base"],
+          preset: cfg?.preset ?? null,
+          config: cfg?.config ?? null,
+          seats: match.seats,
+          seed: "00112233445566778899aabbccddeeff",
+          version: match.version,
+          status: { finished: true, winners: [match.seats[0]], reason: "score" },
+          finalStateHash: "fake_final_hash_v1",
+          commands: (steps.get(parts[1]) ?? [])
+            .filter((s) => s.seat !== null && s.action !== null)
+            .map((s, idx) => ({
+              seq: idx + 1,
+              commandId: `cmd_${idx + 1}`,
+              seat: s.seat,
+              action: s.action,
+              answers: [],
+              stateHashAfter: `hash_${idx + 1}`,
+            })),
+        });
+      }
       if (parts[2] === "replay" && parts[3] === "frames") {
         if (match.drawn < 10) return fail(409, "MATCH_NOT_FINISHED");
         return Response.json({

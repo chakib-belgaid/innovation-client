@@ -21,8 +21,16 @@ const encoder = new TextEncoder();
 export function app({ games, catalogJson, assets, cookie, published }: Options) {
   // Requests must name this machine or the published address, which blocks DNS rebinding.
   const hosts = new Set(["localhost", "127.0.0.1", ...(published ? [published.hostname] : [])]);
+  const secure = published?.protocol === "https:" ? "; Secure" : "";
+  const sameSite = published?.protocol === "https:" ? "Lax" : "Strict";
   return async function fetch(req: Request, server: { timeout(req: Request, seconds: number): void }) {
     const { pathname, origin, hostname } = new URL(req.url);
+    if (pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
+      return new Response(req.method === "HEAD" ? null : '{"ok":true}', {
+        status: 200,
+        headers: { ...headers, "Content-Type": "application/json" },
+      });
+    }
     if (!hosts.has(hostname)) return new Response(null, { status: 403 });
     const asset = assets.get(pathname);
     if (asset)
@@ -46,7 +54,7 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
         status,
         headers: {
           ...headers,
-          "Set-Cookie": `${cookie}=${session}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict`,
+          "Set-Cookie": `${cookie}=${session}; Path=/; Max-Age=2592000; HttpOnly; SameSite=${sameSite}${secure}`,
         },
       });
     try {
