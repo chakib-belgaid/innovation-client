@@ -147,6 +147,9 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
         Reach {v.store.target} achievements to win. Each age requires a top card of that age or higher
         and the listed score.
       </p>
+      {game.rules?.maxAge !== undefined && (
+        <p>This table stops at Age {game.rules.maxAge}: drawing above it ends the game.</p>
+      )}
       {game.extensions?.includes("cities") && (
         <p>
           Flags and fountains count for {cityAchievements(v, v.viewer, catalog)} of your achievements.
@@ -1044,9 +1047,10 @@ function Details({
   );
 }
 
-function Decks({ v, draw }: { v: View; draw?: Action }) {
+function Decks({ v, draw, maxAge = Infinity }: { v: View; draw?: Action; maxAge?: number }) {
   const next = draw?.type === "draw" ? draw.age : Infinity;
-  const ages = supplyAges(v);
+  // Ages above the table's highest age are never dealt, so they are not shown as empty decks.
+  const ages = supplyAges(v).filter((age) => age <= maxAge);
   const first = ages.find((a) => a >= next && drawSupply(v, a));
   return (
     <section className="decks" aria-label="Supply">
@@ -1266,7 +1270,7 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
                 show={show}
               />
             </div>
-            <Decks v={v} draw={draw} />
+            <Decks v={v} draw={draw} maxAge={game.rules?.maxAge} />
             <Player
               enabled={game.extensions}
               compact={compact}

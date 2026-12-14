@@ -33,6 +33,7 @@ export function fakeEngine({ opening = false } = {}) {
   const failures = new Map<string, { status: number; code: string }>();
   const seatFailures = new Map<string, { status: number; code: string }>();
   const reads = new Map<string, number>();
+  const created = new Map<string, unknown>();
   let beforeResponse:
     | ((info: { matchId: string; seat: Seat; kind: "read" | "command" }) => Promise<void> | void)
     | null = null;
@@ -124,6 +125,7 @@ export function fakeEngine({ opening = false } = {}) {
       const body = req.method === "POST" ? await req.json() : null;
       if (parts.length === 1) {
         const matchId = random();
+        created.set(matchId, body);
         const codes = Object.fromEntries(body.seats.map((seat: Seat) => [random(), seat]));
         let dealt = 20;
         const deal = () => `B${String(++dealt).padStart(3, "0")}`;
@@ -214,6 +216,8 @@ export function fakeEngine({ opening = false } = {}) {
       }
     },
     getReads: (matchId: string) => reads.get(matchId) ?? 0,
+    /** The body a match was created with, so tests can check the options sent to the engine. */
+    getCreated: (matchId: string) => created.get(matchId),
     setBeforeResponse: (
       hook:
         | ((info: { matchId: string; seat: Seat; kind: "read" | "command" }) => Promise<void> | void)

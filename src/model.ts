@@ -37,8 +37,35 @@ export type Card = {
   effects: { kind: string; text: string }[];
 };
 export type Glyph = { silhouette: string; detail?: string };
+/** Rules a host can change when dealing a new game. Unset keys keep the ruleset's defaults. */
+export type GameRules = {
+  /** Achievements a player needs to win. */
+  achievements?: number;
+  /** The highest age in play. Drawing above it ends the game. */
+  maxAge?: number;
+};
+/** The ruleset's own values, which New Game shows until the host changes them. */
+export type RuleDefaults = {
+  achievementsByPlayers: Record<string, number>;
+  /** Achievements each expansion adds to the base target. */
+  targetDelta: Partial<Record<Extension, number>>;
+  maxAge: number;
+};
+/** The ruleset's achievement target for this table, before the host changes it. */
+export function defaultTarget(defaults: RuleDefaults, players: number, enabled: readonly Extension[]) {
+  return enabled.reduce(
+    (sum, id) => sum + (defaults.targetDelta[id] ?? 0),
+    defaults.achievementsByPlayers[players] ?? 0,
+  );
+}
+/** Bounds the base ruleset accepts for each setting. */
+export const ruleLimits = {
+  achievements: { min: 1, max: 12 },
+  maxAge: { min: 1, max: 11 },
+} as const;
 export type Catalog = {
   maxPlayers?: number;
+  rules?: RuleDefaults;
   sets: Record<SetId, { available: number; total: number }>;
   special: Record<string, { set: SetId; name: string; description: string }>;
   decrees?: Record<DecreeId, { name: string; color: Color }>;
@@ -149,6 +176,8 @@ export type Game = Snapshot & {
   summary?: MatchSummary;
   /** Whether the latest move was a skipped or confirmed choice. */
   lastChoice?: ChoiceOutcome;
+  /** Rules the host changed for this table. */
+  rules?: GameRules;
 };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 

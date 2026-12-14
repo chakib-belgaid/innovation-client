@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Cards, Library } from "./cards";
-import { type Game, type Catalog, type Extension, type Seat, botTurn, shared as social } from "./model";
+import {
+  type Game,
+  type GameRules,
+  type Catalog,
+  type Extension,
+  type Seat,
+  botTurn,
+  shared as social,
+} from "./model";
 import { JoinGame, inviteFromLink } from "./invite";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
@@ -166,7 +174,13 @@ function App() {
       working(false);
     }
   }
-  async function start(extensions: Extension[], players: number, friends = 0, name = "") {
+  async function start(
+    extensions: Extension[],
+    players: number,
+    friends = 0,
+    name = "",
+    rules: GameRules = {},
+  ) {
     if (busy) return;
     working(true);
     try {
@@ -175,6 +189,7 @@ function App() {
           extensions,
           ...(players > 2 ? { players } : {}),
           ...(friends ? { friends, name } : {}),
+          ...(Object.keys(rules).length ? { rules } : {}),
         }),
       );
       navigate(null);

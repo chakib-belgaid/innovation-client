@@ -384,6 +384,7 @@ test("legacy matches tables without startedAt, finishedAt or stats columns migra
     const upgraded = matches(engine.url, file, catalog);
     let game = (await upgraded.state("legacy")) as Game;
     expect(game.summary).toBeUndefined();
+    expect(game.rules).toBeUndefined();
     for (let i = 0; i < 10; i++) {
       game = await upgraded.move("legacy", play(game, game.legalActions.length ? 0 : -1));
     }

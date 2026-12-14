@@ -1,9 +1,19 @@
-import { Check, Play, RotateCcw } from "lucide-react";
+import { Check, Minus, Play, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { SetBadge, useCards } from "./cards";
 import { Emblem } from "./players";
 import { NameField, rememberName, savedName } from "./invite";
-import { playerName, seatOrder, extensions, promptName, type Extension, type Game } from "./model";
+import {
+  playerName,
+  seatOrder,
+  extensions,
+  promptName,
+  defaultTarget,
+  ruleLimits,
+  type Extension,
+  type Game,
+  type GameRules,
+} from "./model";
 import { Modal } from "./ui";
 import "./setup.css";
 
@@ -23,11 +33,24 @@ export function NewGame({
 }: {
   game: Game | null;
   busy: boolean;
-  start: (enabled: Extension[], players: number, friends: number, name: string) => void;
+  start: (
+    enabled: Extension[],
+    players: number,
+    friends: number,
+    name: string,
+    rules: GameRules,
+  ) => void;
   close: () => void;
 }) {
-  const { sets, maxPlayers = 2 } = useCards();
+  const { sets, maxPlayers = 2, rules: defaults } = useCards();
   const [players, setPlayers] = useState(game?.view.seats.length ?? 2);
+  // Unset rules follow the ruleset, so the achievement target tracks the player count until changed.
+  const [target, setTarget] = useState(game?.rules?.achievements);
+  const [maxAge, setMaxAge] = useState(game?.rules?.maxAge);
+  const rules: GameRules = {
+    ...(target !== undefined ? { achievements: target } : {}),
+    ...(maxAge !== undefined ? { maxAge } : {}),
+  };
   const [invited, invite] = useState(0);
   const friends = Math.min(invited, players - 1);
   const bots = players - 1 - friends;
@@ -58,7 +81,7 @@ export function NewGame({
             disabled={busy || (friends > 0 && !name.trim())}
             onClick={() => {
               if (friends) rememberName(name);
-              start(enabled, players, friends, name.trim());
+              start(enabled, players, friends, name.trim(), rules);
             }}
           >
             {saved ? <RotateCcw /> : <Play fill="currentColor" />}
@@ -176,7 +199,106 @@ export function NewGame({
             </div>
           </>
         )}
+        {defaults && (
+          <>
+            <h3>Rules</h3>
+            <div className="rules">
+              <Stepper
+                id="achievements"
+                label="Achievements to win"
+                value={target ?? defaultTarget(defaults, players, enabled)}
+                min={ruleLimits.achievements.min}
+                max={ruleLimits.achievements.max}
+                custom={target !== undefined}
+                busy={busy}
+                change={setTarget}
+                less="Fewer achievements"
+                more="More achievements"
+              />
+              <Stepper
+                id="max-age"
+                label="Highest age"
+                value={maxAge ?? defaults.maxAge}
+                min={ruleLimits.maxAge.min}
+                max={Math.min(ruleLimits.maxAge.max, defaults.maxAge)}
+                custom={maxAge !== undefined}
+                busy={busy}
+                change={setMaxAge}
+                less="Lower highest age"
+                more="Raise highest age"
+              />
+              <p className="rules-note">
+                Lower values make shorter games. Drawing above the highest age ends the game.
+              </p>
+            </div>
+          </>
+        )}
       </div>
     </Modal>
+  );
+}
+
+/** A number the host can nudge, which shows the ruleset default until it is changed. */
+function Stepper({
+  id,
+  label,
+  value,
+  min,
+  max,
+  custom,
+  busy,
+  change,
+  less,
+  more,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  custom: boolean;
+  busy: boolean;
+  change: (value: number | undefined) => void;
+  less: string;
+  more: string;
+}) {
+  return (
+    <div className="rule" data-rule={id}>
+      <span className="rule-label">
+        <strong id={`rule-${id}`}>{label}</strong>
+        <small>{custom ? "Custom" : "Default"}</small>
+      </span>
+      {custom && (
+        <button
+          type="button"
+          className="rule-reset"
+          aria-label={`Reset ${label.toLowerCase()} to default`}
+          title="Reset to default"
+          disabled={busy}
+          onClick={() => change(undefined)}
+        >
+          <RotateCcw size={16} />
+        </button>
+      )}
+      <fieldset className="stepper" aria-labelledby={`rule-${id}`}>
+        <button
+          type="button"
+          aria-label={less}
+          disabled={busy || value <= min}
+          onClick={() => change(value - 1)}
+        >
+          <Minus size={16} />
+        </button>
+        <output aria-live="polite">{value}</output>
+        <button
+          type="button"
+          aria-label={more}
+          disabled={busy || value >= max}
+          onClick={() => change(value + 1)}
+        >
+          <Plus size={16} />
+        </button>
+      </fieldset>
+    </div>
   );
 }
