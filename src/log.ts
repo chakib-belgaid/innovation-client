@@ -234,10 +234,14 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
           return next && next !== prev ? next : undefined;
         })
         .find((id): id is string => Boolean(id && c.cards[id]));
-      entry.text = promoted
-        ? `${name} promoted ${c.cards[promoted].name} from Forecast.`
-        : `${name} promoted a card from Forecast.`;
-      entry.card = promoted;
+      if (promoted) {
+        entry.text = `${name} promoted ${c.cards[promoted].name} from Forecast.`;
+        entry.card = promoted;
+      } else if (pile(b, "forecast", actor).count < pile(a, "forecast", actor).count) {
+        entry.text = `${name} promoted a card from Forecast.`;
+      } else {
+        entry.text = `${name} skipped Forecast promotion.`;
+      }
     } else if (prompt === "echoes.foreseen_dogma") {
       entry.text = `${name} resolved foreseen dogma.`;
     } else if (prompt === "base.parley_share") {

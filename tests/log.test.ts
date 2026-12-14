@@ -195,6 +195,16 @@ test("log reports junked/removed achievement pools, Forecast promotions, opponen
   expect(entry.details).toContain("Achievements · Age 5, 6 junked");
   expect(entry.details).toContain("Achievements · Age 8 removed from pool");
 
+  // Skipping an optional echoes.promote choice does not falsely claim a promotion.
+  const skipBefore = position();
+  skipBefore.view.pending = { seat: "you", own: true, prompt: "echoes.promote" };
+  skipBefore.view.piles.push({ zone: "forecast", seat: "you", count: 1, attrs: {} });
+  const skipAfter = structuredClone(skipBefore);
+  skipAfter.view.pending = null;
+  const skippedEntry = describeMove(skipBefore, skipAfter, catalog);
+  expect(skippedEntry.text).toBe("You skipped Forecast promotion.");
+  expect(skippedEntry.card).toBeUndefined();
+
   // appendLog keeps full history past 100 entries without trimming.
   const existing = Array.from({ length: 115 }, (_, i) => ({
     id: i + 1,
