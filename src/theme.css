@@ -260,8 +260,8 @@ p {
   color: #ffe9bb;
 }
 .theme-picker svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 .theme-picker button:where(:hover) {
   background: #ffffff19;
@@ -271,8 +271,8 @@ p {
   background: linear-gradient(#ffe8ac, #e6b369);
 }
 .circle {
-  width: 43px;
-  height: 43px;
+  width: 45px;
+  height: 45px;
   border-radius: 50%;
   border: 1px solid #ffdc988c;
   display: grid;
@@ -285,7 +285,8 @@ p {
   backdrop-filter: blur(8px);
 }
 .circle svg {
-  width: 20px;
+  width: 23px;
+  height: 23px;
   stroke-width: 1.7;
 }
 .circle:hover {
@@ -509,7 +510,7 @@ p {
   width: 38px;
 }
 .scenes svg {
-  width: 22px;
+  width: 25px;
   stroke-width: 1.5;
 }
 .scenes button:hover {
@@ -603,6 +604,7 @@ body:has(dialog[open]) {
 .dialog-body {
   padding: 22px 24px 28px;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .dialog-body p {
@@ -660,8 +662,21 @@ body:has(dialog[open]) {
 .opener:hover:enabled,
 .hand-cards button:enabled:hover,
 .stack:hover {
-  transform: translateY(-3px);
   filter: brightness(1.1);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .opener > *,
+  .stack > *,
+  .gallery button > *,
+  .hand-cards button > * {
+    transition: transform 0.2s;
+  }
+  .stack:hover > *,
+  .gallery button:hover > *,
+  .opener:hover:enabled > *,
+  .hand-cards button:enabled:hover > * {
+    transform: translateY(-3px);
+  }
 }
 @media (max-width: 980px) and (min-width: 761px) {
   .title-block {

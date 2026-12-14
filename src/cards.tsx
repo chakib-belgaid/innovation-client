@@ -241,7 +241,7 @@ export function Library({ close }: { close: () => void }) {
     <Modal title="Card Library" wide close={close}>
       <div className="filters">
         <label>
-          <Search size={18} />
+          <Search size={20} />
           <input
             aria-label="Search cards"
             placeholder="Search cards or effects"
