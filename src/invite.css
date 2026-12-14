@@ -88,3 +88,6 @@
 .form-error {
   color: #ffb4a6;
 }
+.invite.watch {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

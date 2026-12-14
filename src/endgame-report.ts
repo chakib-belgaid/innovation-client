@@ -276,14 +276,17 @@ function seatAchievementBreakdown(view: View, seat: Seat, catalog: Catalog): Ach
 
 export function buildEndgameReport(game: Game, catalog: Catalog): EndgameReport {
   const v = game.view;
-  const outcome = classifyOutcome(v);
+  // A spectator neither won nor lost, so the result reads as neutral.
+  const outcome: OutcomeInfo = game.spectator
+    ? { kind: "draw", sharedWin: false, eliminated: false }
+    : classifyOutcome(v);
   const reason = formatVictoryReason(v.status.reason, catalog, outcome.kind);
   const winners = (v.status.winners ?? []).map((seat) => ({ seat, name: nameOf(game, seat) }));
   const inferred = inferActionsFromHistory(game);
 
   const rawStandings: Omit<PlayerStanding, "rank">[] = v.seats.map((seat) => {
     const summarySeat = game.summary?.seats?.[seat];
-    const isViewer = seat === v.viewer;
+    const isViewer = !game.spectator && seat === v.viewer;
     const isWinner = (v.status.winners ?? []).includes(seat);
     const eliminated = Boolean(v.store.eliminated?.includes(seat));
     const points =

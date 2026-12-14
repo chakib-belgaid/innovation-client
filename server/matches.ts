@@ -38,6 +38,8 @@ interface MatchRow {
   finishedAt: number | null;
   stats: string;
   rules: string;
+  /** Token of the link that lets anyone watch this table without a seat. */
+  watch: string | null;
 }
 type StoredSeatScore = {
   points: number;
@@ -334,6 +336,12 @@ export function inviteToken(input: unknown): string {
   return input;
 }
 
+export function watchToken(input: unknown): string {
+  if (typeof input !== "string" || !/^[a-f0-9]{64}$/.test(input))
+    throw new Problem("This spectator link is not valid. Ask the host to send it again.", 400);
+  return input;
+}
+
 function randomToken() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
 }
@@ -358,6 +366,10 @@ export function matches(
     db.run("ALTER TABLE matches ADD COLUMN startedAt INTEGER NOT NULL DEFAULT 0");
   if (!hasMatchCol("finishedAt")) db.run("ALTER TABLE matches ADD COLUMN finishedAt INTEGER");
   if (!hasMatchCol("rules")) db.run("ALTER TABLE matches ADD COLUMN rules TEXT NOT NULL DEFAULT '{}'");
+  if (!hasMatchCol("watch")) db.run("ALTER TABLE matches ADD COLUMN watch TEXT");
+  db.run("CREATE UNIQUE INDEX IF NOT EXISTS matches_watch ON matches (watch)");
+  // Spectators watch one table without a seat. A browser either plays at a table or watches one.
+  db.run("CREATE TABLE IF NOT EXISTS watchers (key TEXT PRIMARY KEY, matchId TEXT NOT NULL)");
   if (!hasMatchCol("stats")) {
     db.run("ALTER TABLE matches ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'");
     const existing = db
@@ -416,6 +428,13 @@ export function matches(
   const findMatch = db.query<MatchRow, [string]>("SELECT * FROM matches WHERE matchId=?");
   const seatsOf = db.query<SeatRow, [string]>("SELECT * FROM seats WHERE matchId=?");
   const byInvite = db.query<SeatRow, [string]>("SELECT * FROM seats WHERE invite=?");
+  const findWatcher = db.query<{ key: string; matchId: string }, [string]>(
+    "SELECT * FROM watchers WHERE key=?",
+  );
+  const byWatch = db.query<MatchRow, [string]>("SELECT * FROM matches WHERE watch=?");
+  const watcherCount = db.query<{ n: number }, [string]>(
+    "SELECT COUNT(*) AS n FROM watchers WHERE matchId=?",
+  );
 
   // Every browser at a table listens for changes, then fetches its own projection.
   const listeners = new Map<string, Set<() => void>>();
@@ -423,13 +442,13 @@ export function matches(
     for (const listener of listeners.get(matchId) ?? []) listener();
   }
   function watch(key: string, listener: () => void) {
-    const player = findPlayer.get(key);
-    if (!player) return () => {};
-    const set = listeners.get(player.matchId) ?? new Set();
-    listeners.set(player.matchId, set.add(listener));
+    const matchId = findPlayer.get(key)?.matchId ?? findWatcher.get(key)?.matchId;
+    if (!matchId) return () => {};
+    const set = listeners.get(matchId) ?? new Set();
+    listeners.set(matchId, set.add(listener));
     return () => {
       set.delete(listener);
-      if (!set.size && listeners.get(player.matchId) === set) listeners.delete(player.matchId);
+      if (!set.size && listeners.get(matchId) === set) listeners.delete(matchId);
     };
   }
   // Moves on one match run one at a time, so two browsers cannot advance the same bot twice.
@@ -554,13 +573,35 @@ export function matches(
     return run;
   }
 
-  function display(row: SeatRow, viewer: Seat): Player {
+  /** A spectator (no viewer) sees no "You": the host's seat goes by the host's name. */
+  function display(row: SeatRow, viewer: Seat | null): Player {
     const kind = row.kind === "bot" ? "bot" : row.owner ? "human" : "open";
     if (row.seat === viewer) return { name: "You", kind };
+    if (row.seat === "you") return { name: kind === "bot" ? "Host’s bot" : (row.name ?? "Host"), kind };
     if (kind === "bot") return { name: playerName[row.seat], kind };
     return { name: row.name ?? `Friend ${seatOrder.indexOf(row.seat)}`, kind };
   }
-  function decorate(snapshot: Snapshot, viewer: Seat, match: MatchRow, summary?: MatchSummary): Game {
+  /** The host's spectator link, made the first time the host's table is read. */
+  function watchLink(match: MatchRow) {
+    let token = match.watch;
+    if (!token) {
+      token = randomToken();
+      db.run("UPDATE matches SET watch=? WHERE matchId=? AND watch IS NULL", [token, match.matchId]);
+      token = findMatch.get(match.matchId)?.watch ?? token;
+    }
+    return `${options.publicUrl ?? ""}/#watch=${token}`;
+  }
+
+  /**
+   * Adds names, history and links to an engine snapshot. A null viewer is a spectator: the
+   * snapshot is the public one, laid out from the host's seat, and nothing in it can be played.
+   */
+  function decorate(
+    snapshot: Snapshot,
+    viewer: Seat | null,
+    match: MatchRow,
+    summary?: MatchSummary,
+  ): Game {
     const rows = seatsOf.all(match.matchId);
     const players = Object.fromEntries(rows.map((row) => [row.seat, display(row, viewer)]));
     const history = (JSON.parse(match.history) as string[]).map((line) =>
@@ -571,10 +612,18 @@ export function matches(
         .replace(/@(you|bot2|bot3|bot)\b/g, (ref, seat: Seat) => players[seat]?.name ?? ref),
     );
     // On autopilot the viewer's own seat is a bot: this browser watches and advances it like any other.
-    const watching = players[viewer]?.kind === "bot";
+    const watching = viewer === null || players[viewer]?.kind === "bot";
     const game: Game = {
       ...snapshot,
       ...(watching ? { legalActions: [], resolution: null } : {}),
+      // A spectator has no seat stream, so its sequence is the table's move count.
+      ...(viewer === null
+        ? {
+            view: { ...snapshot.view, viewer: snapshot.view.seats[0] },
+            streamSeq: match.moves,
+            spectator: true as const,
+          }
+        : {}),
       history,
       extensions: JSON.parse(match.extensions),
       players,
@@ -590,15 +639,20 @@ export function matches(
       game.invites = Object.fromEntries(
         open.map((row) => [row.seat, `${options.publicUrl ?? ""}/#join=${row.invite}`]),
       );
+    if (viewer === "you" && !snapshot.view.status.finished) game.watchLink = watchLink(match);
     return game;
   }
 
   /** A host who moves on closes a table shared with friends. A friend who leaves hands the seat to a bot. */
   function leave(key: string) {
+    db.run("DELETE FROM watchers WHERE key=?", [key]);
     const player = findPlayer.get(key);
     if (!player) return;
     if (player.seat === "you") {
-      const shared = seatsOf.all(player.matchId).some((s) => s.seat !== "you" && s.kind === "human");
+      // Spectators also lose a table the host leaves, so they are told it closed.
+      const shared =
+        seatsOf.all(player.matchId).some((s) => s.seat !== "you" && s.kind === "human") ||
+        (watcherCount.get(player.matchId)?.n ?? 0) > 0;
       if (shared) db.run("UPDATE matches SET closed=1 WHERE matchId=?", [player.matchId]);
       lastChoices.delete(player.matchId);
     } else {
@@ -678,6 +732,7 @@ export function matches(
     db.transaction(() => {
       db.run("UPDATE matches SET closed=1 WHERE matchId=?", [matchId]);
       db.run("DELETE FROM players WHERE matchId=?", [matchId]);
+      db.run("DELETE FROM watchers WHERE matchId=?", [matchId]);
     })();
     lastChoices.delete(matchId);
     notify(matchId);
@@ -691,10 +746,38 @@ export function matches(
     );
   }
 
+  /** A spectator's table: the public view, read with the host's seat token. */
+  async function spectate(matchId: string): Promise<Game | null> {
+    let match = findMatch.get(matchId);
+    if (!match || match.closed) return null;
+    const tokens = JSON.parse(match.tokens) as Partial<Record<Seat, string>>;
+    try {
+      const snapshot = await engine<Snapshot>(`/${matchId}/public`, tokens.you);
+      let summary: MatchSummary | undefined;
+      if (snapshot.view.status.finished) {
+        // Final scores are revealed to everyone at the end, so the summary uses the host's seat.
+        const host = await engine<Snapshot>(`/${matchId}`, tokens.you);
+        summary = await finalizeSummary(match, "you", host);
+        match = findMatch.get(matchId) ?? match;
+      }
+      return decorate(snapshot, null, match, summary);
+    } catch (err) {
+      if (isStaleEngineError(err)) {
+        retire(matchId);
+        return null;
+      }
+      throw err;
+    }
+  }
+
   async function state(key: string): Promise<Game | null> {
     const player = findPlayer.get(key);
-    let match = player && findMatch.get(player.matchId);
-    if (!player || !match || match.closed) return null;
+    if (!player) {
+      const watcher = findWatcher.get(key);
+      return watcher ? spectate(watcher.matchId) : null;
+    }
+    let match = findMatch.get(player.matchId);
+    if (!match || match.closed) return null;
     const token = JSON.parse(match.tokens)[player.seat];
     try {
       const snapshot = await engine<Snapshot>(`/${match.matchId}`, token);
@@ -780,6 +863,24 @@ export function matches(
     });
   }
 
+  /** Anyone with the host's spectator link can watch the table, seeing only public cards. */
+  async function spectateByLink(key: string, input: unknown) {
+    const match = byWatch.get(watchToken(input));
+    if (!match)
+      throw new Problem("This spectator link is not valid. Ask the host to send it again.", 404);
+    if (match.closed) throw new Problem("The host has closed this table.", 410);
+    const player = findPlayer.get(key);
+    if (player?.matchId === match.matchId)
+      throw new Problem("You already have a seat at this table.", 409);
+    db.transaction(() => {
+      leave(key);
+      db.run("INSERT OR REPLACE INTO watchers (key, matchId) VALUES (?, ?)", [key, match.matchId]);
+    })();
+    const loaded = await spectate(match.matchId);
+    if (!loaded) throw new Problem("This table is no longer available.", 410);
+    return loaded;
+  }
+
   /** The host can hand an unclaimed seat to a bot, so a missing friend never blocks the table. */
   async function fill(key: string, input: unknown) {
     const player = findPlayer.get(key);
@@ -798,6 +899,7 @@ export function matches(
 
   async function move(key: string, play: Play) {
     const player = findPlayer.get(key);
+    if (!player && findWatcher.get(key)) throw new Problem("Spectators watch without playing.", 403);
     if (!player) throw new Problem("The table has changed. Refresh to see the current move.");
     return serial(player.matchId, async () => {
       const human = await state(key);
@@ -869,5 +971,5 @@ export function matches(
       return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated, summary);
     });
   }
-  return { start, state, join, fill, move, watch, close: () => db.close() };
+  return { start, state, join, fill, move, watch, spectate: spectateByLink, close: () => db.close() };
 }

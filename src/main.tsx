@@ -10,7 +10,7 @@ import {
   botTurn,
   shared as social,
 } from "./model";
-import { JoinGame, inviteFromLink } from "./invite";
+import { JoinGame, WatchGame, inviteFromLink, watchFromLink } from "./invite";
 import { unlockSound, cue } from "./sound";
 import { Guide, Menu, Modal } from "./ui";
 import { type Entry, appendLog, catchUp, restoreLog } from "./log";
@@ -53,6 +53,7 @@ function App() {
   const [screen, navigate] = useState<"library" | "guide" | "new" | null>(null);
   const [table, play] = useState(location.hash === "#play");
   const [invite, setInvite] = useState(inviteFromLink);
+  const [spectate, setSpectate] = useState(watchFromLink);
   const [joinError, setJoinError] = useState("");
   // Changes announced by the server, applied once no move of ours is in flight.
   const [stale, mark] = useState(0);
@@ -84,6 +85,8 @@ function App() {
     const onHash = () => {
       const token = inviteFromLink();
       if (token) setInvite(token);
+      const watching = watchFromLink();
+      if (watching) setSpectate(watching);
       play(location.hash === "#play");
       navigate(null);
     };
@@ -114,7 +117,8 @@ function App() {
     setGame(next);
     return next;
   }, [catalog, prepareEffects]);
-  const live = !!game && social(game);
+  // A spectator hears every move; a player only needs to when other people share the table.
+  const live = !!game && (!!game.spectator || social(game));
   const matchId = game?.view.matchId;
   useEffect(() => {
     if (!matchId || !live) return;
@@ -157,6 +161,29 @@ function App() {
     } finally {
       working(false);
     }
+  }
+  async function watchTable() {
+    if (!spectate || busy) return;
+    working(true);
+    setJoinError("");
+    try {
+      const next = await request<Game>("watch", { watch: spectate });
+      setSpectate(null);
+      setGame(next);
+      setEntries(catalog ? restoreLog(next, catalog) : []);
+      navigate(null);
+      history.replaceState(null, "", "#play");
+      withViewTransition(() => play(true));
+    } catch (e) {
+      setJoinError(e instanceof Error ? e.message : String(e));
+    } finally {
+      working(false);
+    }
+  }
+  function dismissWatch() {
+    setSpectate(null);
+    setJoinError("");
+    history.replaceState(null, "", location.pathname + location.search);
   }
   function dismissInvite() {
     setInvite(null);
@@ -249,7 +276,8 @@ function App() {
       }
     : undefined;
   useEffect(() => {
-    if (!game || !table || busy || error || screen || !botTurn(game)) return;
+    // Spectators never advance bots: the players' browsers do.
+    if (!game || game.spectator || !table || busy || error || screen || !botTurn(game)) return;
     if (watching && paused) return;
     const quick = (watching && fast) || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const timer = setTimeout(() => void send(-1), quick ? 60 : 740);
@@ -280,6 +308,15 @@ function App() {
         ))}
       {screen === "new" && (
         <NewGame game={game} busy={busy} start={start} close={() => navigate(null)} />
+      )}
+      {spectate && !invite && catalog && (
+        <WatchGame
+          busy={busy}
+          error={joinError}
+          replacing={!!game && !game.spectator && !game.view.status.finished}
+          watch={watchTable}
+          close={dismissWatch}
+        />
       )}
       {invite && catalog && (
         <JoinGame

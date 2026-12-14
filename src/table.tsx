@@ -68,7 +68,7 @@ import {
 import { Emblem } from "./players";
 import { Endgame } from "./endgame";
 import { Journal, Entries } from "./journal";
-import { Invites } from "./invite";
+import { Invites, WatchLink } from "./invite";
 import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
 import { Particles, ThemeToggle } from "./theme";
@@ -99,6 +99,7 @@ type Panel =
   | "score"
   | "forecast"
   | "invites"
+  | "watch"
   | null;
 const decreeInfo: Record<DecreeId, { name: string; color: Color; text: string }> = {
   "figures-war": {
@@ -1099,7 +1100,10 @@ export function Table({
   const actor = actingSeat(v);
   const name = (seat: Seat) => nameOf(game, seat);
   const absent = game.players?.[actor]?.kind === "open";
-  const whose = actor === v.viewer ? "Your bot" : name(actor);
+  const spectator = !!game.spectator;
+  const whose = actor === v.viewer && !spectator ? "Your bot" : name(actor);
+  // A spectator follows the host's seat, which is not theirs.
+  const own = spectator ? `${name(v.viewer)}’s` : "Your";
   const botStatus = absent
     ? `Waiting for ${name(actor)} to join`
     : v.pending
@@ -1159,6 +1163,7 @@ export function Table({
                   : "Your turn"}
           {!setup && !v.status.finished && (
             <small>
+              {spectator && "Spectating · "}
               Turn {turn.turnNumber} · {turn.actionsRemaining}{" "}
               {turn.actionsRemaining === 1 ? "action" : "actions"}
             </small>
@@ -1188,6 +1193,17 @@ export function Table({
                 <FastForward />
               </button>
             </>
+          )}
+          {game.watchLink && (
+            <button
+              className="circle"
+              type="button"
+              aria-label="Spectator link"
+              title="Spectator link"
+              onClick={() => show("watch")}
+            >
+              <Eye />
+            </button>
           )}
           {game.invites && !setup && (
             <button
@@ -1324,7 +1340,9 @@ export function Table({
             />
             <section className="hand">
               <div className="hand-line">
-                <h3>Your hand · {hand.length}</h3>
+                <h3>
+                  {own} hand · {spectator ? pile(v, "hand", v.viewer).count : hand.length}
+                </h3>
                 <button
                   type="button"
                   className="compact-toggle"
@@ -1353,7 +1371,7 @@ export function Table({
                       </button>
                     ))
                   ) : (
-                    <p>Your hand is empty.</p>
+                    <p>{spectator ? "Hands are hidden from spectators." : "Your hand is empty."}</p>
                   )}
                 </div>
                 <div className="actions">
@@ -1421,6 +1439,11 @@ export function Table({
           <DecreeList game={game} busy={busy} send={submit} />
         </Modal>
       )}
+      {panel === "watch" && game.watchLink && (
+        <Modal title="Spectator link" close={close}>
+          <WatchLink link={game.watchLink} />
+        </Modal>
+      )}
       {panel === "invites" && (
         <Modal title="Invite friends" close={close}>
           <Invites game={game} busy={busy} fill={fill} />
@@ -1436,7 +1459,7 @@ export function Table({
         </Modal>
       )}
       {panel === "forecast" && (
-        <Modal title="Your Forecast" close={close}>
+        <Modal title={`${own} Forecast`} close={close}>
           <p>When you meld a card, a forecast card of the same or a lower value can enter play.</p>
           {pile(v, "forecast", v.viewer).count ? (
             <div className="gallery">
@@ -1452,7 +1475,7 @@ export function Table({
         </Modal>
       )}
       {panel === "score" && (
-        <Modal title="Your score pile" close={close}>
+        <Modal title={`${own} score pile`} close={close}>
           <p>
             {achievementCount(v, v.viewer, c)} achievements · {achievements(v, v.viewer).length} standard
             ages
@@ -1478,7 +1501,7 @@ export function Table({
       )}
       {typeof panel === "object" && panel?.kind === "museum" && (
         <Modal
-          title={panel.seat === v.viewer ? "Your Museum" : `${name(panel.seat)}’s Museum`}
+          title={panel.seat === v.viewer && !spectator ? "Your Museum" : `${name(panel.seat)}’s Museum`}
           close={close}
         >
           <p>{v.store.museumSupply ?? 0} museum markers left.</p>

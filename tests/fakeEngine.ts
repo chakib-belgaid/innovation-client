@@ -115,6 +115,25 @@ export function fakeEngine({ opening = false } = {}) {
       },
     };
   }
+  /** What a spectator sees: no hand or score cards, no actions, and no viewer. */
+  function publicSnapshot(matchId: string) {
+    const m = matches.get(matchId) as Match;
+    const seen = snapshot(matchId, m.seats[0]);
+    return {
+      ...seen,
+      streamSeq: m.version,
+      legalActions: [],
+      resolution: null,
+      view: {
+        ...seen.view,
+        viewer: null,
+        pending: seen.view.pending ? { ...seen.view.pending, own: false } : null,
+        piles: seen.view.piles.map(({ cards, ...pile }) =>
+          pile.zone === "hand" || pile.zone === "score" ? pile : { ...pile, cards },
+        ),
+      },
+    };
+  }
   const fail = (status: number, code: string) => Response.json({ error: { code } }, { status });
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -163,6 +182,7 @@ export function fakeEngine({ opening = false } = {}) {
       if (!auth || auth.matchId !== parts[1]) return fail(401, "UNAUTHORIZED");
       const seatFailure = seatFailures.get(`${parts[1]}:${auth.seat}`);
       if (seatFailure && parts.length === 2) return fail(seatFailure.status, seatFailure.code);
+      if (parts[2] === "public") return Response.json(publicSnapshot(parts[1]));
       if (parts.length === 2) reads.set(parts[1], (reads.get(parts[1]) ?? 0) + 1);
       if (parts[2] === "commands" && body.action?.type === "initial_meld") {
         const hand = match.hands[auth.seat];

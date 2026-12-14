@@ -130,8 +130,11 @@ export function Endgame({ game, busy, start, menu, close }: EndgameProps) {
     };
   }, []);
 
-  const heading =
-    outcome.kind === "win"
+  const heading = game.spectator
+    ? winners.length
+      ? `${winners.map((w) => w.name).join(" & ")} won`
+      : "Draw"
+    : outcome.kind === "win"
       ? outcome.sharedWin
         ? "Shared Victory"
         : "Victory"
@@ -139,8 +142,9 @@ export function Endgame({ game, busy, start, menu, close }: EndgameProps) {
         ? "Defeat"
         : "Draw";
 
-  const eyebrow =
-    outcome.kind === "win"
+  const eyebrow = game.spectator
+    ? "Match Over"
+    : outcome.kind === "win"
       ? outcome.sharedWin
         ? "Joint Triumph"
         : "Match Won"

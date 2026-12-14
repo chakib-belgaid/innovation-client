@@ -178,6 +178,13 @@ export type Game = Snapshot & {
   lastChoice?: ChoiceOutcome;
   /** Rules the host changed for this table. */
   rules?: GameRules;
+  /**
+   * The viewer watches without a seat. The view holds only public cards, and `view.viewer` is
+   * the host's seat, which the table is laid out from.
+   */
+  spectator?: true;
+  /** The link that lets anyone watch this table, sent only to the host. */
+  watchLink?: string;
 };
 export type Play = { matchId: string; seq: number; index: number; selected?: string[] };
 
