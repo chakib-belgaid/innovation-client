@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
+import { classifyOutcome } from "./endgame-report";
 import type { Entry } from "./log";
 import { type Catalog, type Game, achievementCount, drawnAge, pile } from "./model";
 import { cue } from "./sound";
@@ -145,8 +146,10 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
   const newTurn = start.store.turn.turnNumber !== end.store.turn.turnNumber;
   const dogma = entry.text.includes(" activated ");
   const meld = entry.text.includes(" melded ") || start.store.turn.phase !== end.store.turn.phase;
-  if (end.status.finished) cue("win");
-  else if (claimed.length) cue("claim");
+  if (end.status.finished) {
+    const { kind } = classifyOutcome(end);
+    cue(kind === "win" ? "win" : kind === "loss" ? "loss" : "tie");
+  } else if (claimed.length) cue("claim");
   else if (dogma) cue("dogma");
   else if (meld) cue("meld");
   else if (draw !== undefined) cue("draw");
