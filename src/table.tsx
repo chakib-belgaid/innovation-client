@@ -426,7 +426,7 @@ function Choice({
                   {pos >= 0 ? (
                     <b className="choice-pick">{q.ordered || q.max > 1 ? `#${pos + 1}` : "Selected"}</b>
                   ) : (
-                    <span className="choice-pick-idle">Select</span>
+                    <span className="choice-pick-idle">{o.enabled ? "Select" : "Unavailable"}</span>
                   )}
                 </span>
                 <Face id={id} full />

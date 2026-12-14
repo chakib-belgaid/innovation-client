@@ -997,9 +997,9 @@ dialog:has(.choices.card-choices > :nth-child(2)) {
 }
 .choice-actions {
   position: sticky;
-  bottom: -28px;
-  margin: 16px -24px -28px;
-  padding: 14px 24px 20px;
+  bottom: calc(var(--dialog-pb, 28px) * -1);
+  margin: 16px calc(var(--dialog-px, 24px) * -1) calc(var(--dialog-pb, 28px) * -1);
+  padding: 14px var(--dialog-px, 24px) calc(var(--dialog-pb, 28px) - 6px);
   background: linear-gradient(180deg, #13182400, #131824f2 26%, #131824);
   z-index: 2;
 }
@@ -1216,9 +1216,9 @@ dialog:has(.choices.card-choices > :nth-child(2)) {
     height: 12px;
   }
   .stacks {
-    --minimum: clamp(48px, 12.5vw, 96px);
+    --minimum: clamp(52px, 13.5vw, 96px);
     --height: clamp(92px, 20vw, 118px);
-    --edge: clamp(19px, 4.6vw, 25px);
+    --edge: clamp(17px, 4.2vw, 23px);
     gap: 4px;
   }
   .compact .stacks {

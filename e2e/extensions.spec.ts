@@ -215,6 +215,20 @@ for (const width of [1440, 390]) {
         ),
       );
     expect(Math.abs(top1 - top0)).toBeLessThan(0.5);
+    const dialogLayout = await dialog.evaluate((el) => {
+      const body = el.querySelector(".dialog-body");
+      const actions = el.querySelector(".choice-actions");
+      if (!body || !actions) return null;
+      const bodyRect = body.getBoundingClientRect();
+      const actionsRect = actions.getBoundingClientRect();
+      return {
+        overflowX: body.scrollWidth - body.clientWidth,
+        bottomOvershoot: actionsRect.bottom - bodyRect.bottom,
+      };
+    });
+    expect(dialogLayout).not.toBeNull();
+    expect(dialogLayout?.overflowX).toBeLessThanOrEqual(0);
+    expect(dialogLayout?.bottomOvershoot).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({ path: `.data/echoes-foresee-choice-${width}.png` });
 
@@ -232,15 +246,33 @@ for (const width of [1440, 390]) {
       const badge = document.querySelector('.mine [data-stat="score"] .score-badge');
       const totalSymbol = document.querySelector(".mine .totals .symbol");
       const slotSymbol = document.querySelector(".mine .stacks .symbol");
+      let maxSymbolOverlap = 0;
+      for (const face of document.querySelectorAll(".mine .stacks .face")) {
+        const symbols = Array.from(face.querySelectorAll(".symbols .symbol")).map((el) =>
+          el.getBoundingClientRect(),
+        );
+        for (let i = 0; i < symbols.length; i++) {
+          for (let j = i + 1; j < symbols.length; j++) {
+            const a = symbols[i];
+            const b = symbols[j];
+            const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+            if (!sameRow) continue;
+            const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            if (overlap > maxSymbolOverlap) maxSymbolOverlap = overlap;
+          }
+        }
+      }
       return {
         badgeW: badge?.getBoundingClientRect().width ?? 0,
         totalSymbolW: totalSymbol?.getBoundingClientRect().width ?? 0,
         slotSymbolW: slotSymbol?.getBoundingClientRect().width ?? 0,
+        maxSymbolOverlap,
       };
     });
     expect(metrics.badgeW).toBeGreaterThanOrEqual(width > 500 ? 23 : 20);
     expect(metrics.totalSymbolW).toBeGreaterThanOrEqual(width > 500 ? 22 : 18);
-    expect(metrics.slotSymbolW).toBeGreaterThanOrEqual(width > 500 ? 19 : 15);
+    expect(metrics.slotSymbolW).toBeGreaterThanOrEqual(width > 500 ? 19 : 14);
+    expect(metrics.maxSymbolOverlap).toBeLessThanOrEqual(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({ path: `.data/table-icons-${width}.png`, fullPage: true });
   });
