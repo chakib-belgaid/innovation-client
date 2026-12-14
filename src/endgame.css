@@ -365,13 +365,14 @@ dialog.endgame-dialog[data-outcome="draw"] {
 /* Match Overview strip */
 .endgame-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
   gap: 10px;
 }
 .endgame-stat {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 5px;
   padding: 10px 12px;
   border-radius: 10px;
   background: #101423b8;
@@ -388,8 +389,9 @@ dialog.endgame-dialog[data-outcome="draw"] {
   font-size: 11px;
   font-weight: 650;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: #b7b1a8;
+  white-space: nowrap;
 }
 .endgame-stat-label svg {
   width: 13px;
@@ -762,26 +764,45 @@ dialog.endgame-dialog[data-outcome="draw"] {
     border-radius: 14px;
   }
   .endgame-stage {
-    padding: 20px 44px 16px;
+    padding: 14px 44px 12px;
+  }
+  .endgame-hero-content {
+    gap: 5px;
   }
   .endgame-crest-medallion {
-    width: 62px;
-    height: 62px;
+    width: 54px;
+    height: 54px;
   }
   .endgame-crest-icon {
-    width: 28px;
-    height: 28px;
+    width: 25px;
+    height: 25px;
+  }
+  .endgame-title {
+    font-size: clamp(26px, 7.5vw, 34px);
+  }
+  .endgame-reason {
+    font-size: 13px;
   }
   .endgame-body {
-    padding: 14px 14px 16px;
-    gap: 16px;
+    padding: 12px 14px 14px;
+    gap: 14px;
   }
   .endgame-overview {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
   }
-  .endgame-stat-sets {
+  .endgame-stat {
+    padding: 8px 10px;
+    gap: 3px;
+  }
+  .endgame-stat-value {
+    font-size: 14px;
+  }
+  .endgame-overview:has(.endgame-stat-duration) .endgame-stat-sets {
     grid-column: 1 / -1;
+  }
+  .endgame-overview:not(:has(.endgame-stat-duration)) .endgame-stat-sets {
+    grid-column: auto;
   }
   .endgame-highlights {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -789,7 +810,7 @@ dialog.endgame-dialog[data-outcome="draw"] {
   }
   .endgame-footer {
     grid-template-columns: 1fr 1fr;
-    padding: 12px 14px 14px;
+    padding: 10px 14px 12px;
     gap: 8px;
   }
   .endgame-footer > :first-child {

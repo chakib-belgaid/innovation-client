@@ -167,6 +167,7 @@ describe("formatVictoryReason", () => {
   test("maps standard reasons, card IDs, and unknown fallback strings", () => {
     expect(formatVictoryReason("achievements", catalog).label).toBe("Achievement victory");
     expect(formatVictoryReason("score", catalog).label).toBe("Score victory");
+    expect(formatVictoryReason("score", catalog, "draw").label).toBe("Tied score finish");
     expect(formatVictoryReason("dogma", catalog).label).toBe("Card effect victory");
     expect(formatVictoryReason("card_effect", catalog).label).toBe("Card effect victory");
     expect(formatVictoryReason("B099", catalog)).toEqual({

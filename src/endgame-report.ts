@@ -118,6 +118,7 @@ export function classifyOutcome(view: View): OutcomeInfo {
 export function formatVictoryReason(
   reason: string | null | undefined,
   catalog?: Catalog,
+  outcomeKind?: OutcomeKind,
 ): VictoryReason {
   const raw = reason?.trim();
   if (!raw) {
@@ -138,6 +139,12 @@ export function formatVictoryReason(
     normalized === "deck_empty" ||
     normalized === "draw_beyond_11"
   ) {
+    if (outcomeKind === "draw") {
+      return {
+        label: "Tied score finish",
+        detail: "Supply ran out beyond Age 11; players tied on score and achievements.",
+      };
+    }
     return {
       label: "Score victory",
       detail: "Supply ran out beyond Age 11; decided by highest score.",
@@ -268,7 +275,7 @@ function seatAchievementBreakdown(view: View, seat: Seat, catalog: Catalog): Ach
 export function buildEndgameReport(game: Game, catalog: Catalog): EndgameReport {
   const v = game.view;
   const outcome = classifyOutcome(v);
-  const reason = formatVictoryReason(v.status.reason, catalog);
+  const reason = formatVictoryReason(v.status.reason, catalog, outcome.kind);
   const winners = (v.status.winners ?? []).map((seat) => ({ seat, name: nameOf(game, seat) }));
   const inferred = inferActionsFromHistory(game);
 

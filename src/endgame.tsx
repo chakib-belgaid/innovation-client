@@ -295,7 +295,7 @@ export function Endgame({ game, busy, start, menu, close }: EndgameProps) {
             <strong className="endgame-stat-value">Age {overview.highestAge}</strong>
           </div>
           {overview.duration && (
-            <div className="endgame-stat">
+            <div className="endgame-stat endgame-stat-duration">
               <span className="endgame-stat-label">
                 <Clock aria-hidden="true" />
                 Duration
@@ -303,13 +303,6 @@ export function Endgame({ game, busy, start, menu, close }: EndgameProps) {
               <strong className="endgame-stat-value">{overview.duration}</strong>
             </div>
           )}
-          <div className="endgame-stat">
-            <span className="endgame-stat-label">
-              <Trophy aria-hidden="true" />
-              Target
-            </span>
-            <strong className="endgame-stat-value">{overview.target}</strong>
-          </div>
           <div className="endgame-stat endgame-stat-sets">
             <span className="endgame-stat-label">Sets</span>
             <strong className="endgame-stat-value">
