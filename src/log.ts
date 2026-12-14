@@ -8,10 +8,12 @@ import {
   actingSeat,
   board,
   achievementCount,
+  bonusPoints,
   pile,
   drawnAge,
   yourPoints,
   promptName,
+  eras,
 } from "./model";
 
 export type Entry = {
@@ -47,7 +49,7 @@ export function entryTextSegments(entry: Pick<Entry, "text" | "card">, c: Catalo
   const card = entry.card ? c.cards[entry.card] : undefined;
   if (!card?.name) return [{ offset: 0, text: entry.text }];
   const { text } = entry;
-  const verb = text.match(/ (?:melded|activated|showcased|opened with|responded to) /);
+  const verb = text.match(/ (?:melded|activated|showcased|opened with|responded to|promoted) /);
   let idx = -1;
   if (verb && verb.index !== undefined) {
     const start = verb.index + verb[0].length;
@@ -130,7 +132,7 @@ function fallback(text: string, id: number, c: Catalog, g: Game): Entry {
   const ref = text
     .slice(nameOf(g, seat).length)
     .match(
-      /^ (?:melded|activated|showcased) (.+?)(?: on (?:.+?’s|your) board)?(?: with (?:Endorse|Auspice)| and activated its dogma)?\.$/,
+      /^ (?:melded|activated|showcased) (.+?)(?: on (?:.+?’s|your) board)?(?: with (?:Parley|Endorse|Auspice)(?: \+ (?:Endorse|Auspice))*| and activated its dogma)?\.$/,
     )?.[1];
   const card = ref && Object.values(c.cards).find((card) => card.name === ref);
   return { id, seat, text, details: [], card: card ? card.id : undefined };
@@ -154,6 +156,10 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   if (score) {
     const unit = mine ? "point" : "scored card";
     notes.push(`${signed(score)} ${unit}${Math.abs(score) === 1 ? "" : "s"}`);
+  }
+  if (!mine) {
+    const bonusDelta = bonusPoints(b, seat, c) - bonusPoints(a, seat, c);
+    if (bonusDelta) notes.push(`${signed(bonusDelta)} bonus`);
   }
   const gained = (b.store.specials[seat] ?? []).filter((id) => !a.store.specials[seat]?.includes(id));
   for (const id of gained) notes.push(`claimed ${c.special?.[id]?.name ?? promptName(id)}`);
@@ -215,9 +221,34 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     return entry;
   }
   if (a.pending) {
-    const source = c.cards[a.pending.prompt.split(".")[0]];
-    entry.text = source ? `${name} responded to ${source.name}.` : `${name} made a choice.`;
-    entry.card = source?.id;
+    const prompt = a.pending.prompt;
+    const source = c.cards[prompt.split(".")[0]];
+    if (source) {
+      entry.text = `${name} responded to ${source.name}.`;
+      entry.card = source.id;
+    } else if (prompt === "echoes.promote") {
+      const promoted = colors
+        .map((color) => {
+          const prev = board(a, actor, color).cards?.at(-1);
+          const next = board(b, actor, color).cards?.at(-1);
+          return next && next !== prev ? next : undefined;
+        })
+        .find((id): id is string => Boolean(id && c.cards[id]));
+      entry.text = promoted
+        ? `${name} promoted ${c.cards[promoted].name} from Forecast.`
+        : `${name} promoted a card from Forecast.`;
+      entry.card = promoted;
+    } else if (prompt === "echoes.foreseen_dogma") {
+      entry.text = `${name} resolved foreseen dogma.`;
+    } else if (prompt === "base.parley_share") {
+      entry.text = `${name} responded to Parley (share).`;
+    } else if (prompt === "base.parley_avoid_demand") {
+      entry.text = `${name} responded to Parley (avoid demand).`;
+    } else if (prompt === "base.parley_dogma") {
+      entry.text = `${name} paid Parley for a distant dogma.`;
+    } else {
+      entry.text = `${name} made a choice.`;
+    }
   } else if (entry.text.endsWith("drew a card.")) {
     const age = drawnAge(a, b);
     if (age !== undefined) entry.text = `${name} drew from Age ${age}.`;
@@ -225,6 +256,39 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
   for (const s of b.seats) {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");
     if (notes.length) entry.details.push(`${nameOf(after, s)} · ${notes.join(", ")}`);
+  }
+  const junkedAges: number[] = [];
+  const movedAges: number[] = [];
+  const addedAges: number[] = [];
+  for (const age of eras.slice(0, 10)) {
+    const key = String(age);
+    const poolDelta =
+      pile(b, "achievementPool", undefined, key).count -
+      pile(a, "achievementPool", undefined, key).count;
+    const claimedDelta = b.seats.reduce(
+      (sum, seat) =>
+        sum + (pile(b, "achievements", seat, key).count - pile(a, "achievements", seat, key).count),
+      0,
+    );
+    const unclaimedRemoved = Math.max(0, -poolDelta - Math.max(0, claimedDelta));
+    if (unclaimedRemoved > 0) {
+      const junkDelta = pile(b, "junk", undefined, key).count - pile(a, "junk", undefined, key).count;
+      if (junkDelta > 0) junkedAges.push(age);
+      else movedAges.push(age);
+    }
+    if (poolDelta > 0) addedAges.push(age);
+  }
+  if (junkedAges.length) entry.details.push(`Achievements · Age ${junkedAges.join(", ")} junked`);
+  if (movedAges.length)
+    entry.details.push(`Achievements · Age ${movedAges.join(", ")} removed from pool`);
+  if (addedAges.length) entry.details.push(`Achievements · Age ${addedAges.join(", ")} added to pool`);
+  const junkedSpecials = (a.store.specialPool ?? []).filter(
+    (id) =>
+      !(b.store.specialPool ?? []).includes(id) &&
+      !b.seats.some((seat) => (b.store.specials[seat] ?? []).includes(id)),
+  );
+  for (const id of junkedSpecials) {
+    entry.details.push(`Achievements · ${c.special?.[id]?.name ?? promptName(id)} junked`);
   }
   if (b.status.finished) {
     const winners = b.status.winners;
@@ -264,7 +328,7 @@ export function appendLog(before: Game, next: Game, c: Catalog, entries: Entry[]
   const entry = describeMove(before, next, c);
   // Both opening cards become public together.
   const previous = before.view.store.turn.phase === "setup" ? [] : entries;
-  const updated = [entry, ...previous].slice(0, 100);
+  const updated = [entry, ...previous];
   try {
     sessionStorage.setItem(
       key,

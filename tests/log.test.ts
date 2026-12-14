@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { position } from "../e2e/table.fixture";
-import { describeMove, detailSegments, entryTextSegments } from "../src/log";
+import { appendLog, describeMove, detailSegments, entryTextSegments } from "../src/log";
 import { type Catalog, pile } from "../src/model";
 
 const catalog = {
@@ -15,7 +15,15 @@ const catalog = {
     B104: { id: "B104", set: "base", name: "A.I.", value: 10, slots: [] },
     A055: { id: "A055", set: "artifacts", name: "Almira, Queen of Castile", value: 5, slots: [] },
     F012: { id: "F012", set: "figures", name: "Plato", value: 2, slots: [] },
+    E065: {
+      id: "E065",
+      set: "echoes",
+      name: "Kaleidoscope",
+      value: 6,
+      slots: [{ slot: "bottomLeft", icon: "bonus", bonus_points: 6 }],
+    },
   },
+  special: { wonder: { name: "Wonder" } },
   visible: {},
 } as unknown as Catalog;
 
@@ -151,4 +159,49 @@ test("log text and detail segmenters link card names with punctuation and avoid 
   expect(detailSegments("Plato · +1 in hand, claimed Wonder", catalog)).toEqual([
     { offset: 0, text: "Plato · +1 in hand, claimed Wonder" },
   ]);
+});
+
+test("log reports junked/removed achievement pools, Forecast promotions, opponent bonuses, Parley, and does not trim at 100 entries", () => {
+  const before = position();
+  before.view.store.turn.active = 1;
+  before.view.pending = { seat: "bot", own: false, prompt: "echoes.promote" };
+  before.view.piles.push(
+    { zone: "achievementPool", key: "5", count: 1, attrs: {} },
+    { zone: "achievementPool", key: "6", count: 1, attrs: {} },
+    { zone: "achievementPool", key: "8", count: 1, attrs: {} },
+    { zone: "junk", key: "5", count: 0, attrs: {} },
+    { zone: "junk", key: "6", count: 0, attrs: {} },
+  );
+  const after = structuredClone(before);
+  after.view.pending = null;
+  after.view.piles.push({
+    zone: "board",
+    seat: "bot",
+    key: "purple",
+    cards: ["E065"],
+    count: 1,
+    attrs: {},
+  });
+  pile(after.view, "achievementPool", undefined, "5").count = 0;
+  pile(after.view, "achievementPool", undefined, "6").count = 0;
+  pile(after.view, "achievementPool", undefined, "8").count = 0;
+  pile(after.view, "junk", undefined, "5").count = 1;
+  pile(after.view, "junk", undefined, "6").count = 1;
+
+  const entry = describeMove(before, after, catalog);
+  expect(entry.text).toBe("Atlas promoted Kaleidoscope from Forecast.");
+  expect(entry.card).toBe("E065");
+  expect(entry.details).toContain("Atlas · +6 bonus, Kaleidoscope on top");
+  expect(entry.details).toContain("Achievements · Age 5, 6 junked");
+  expect(entry.details).toContain("Achievements · Age 8 removed from pool");
+
+  // appendLog keeps full history past 100 entries without trimming.
+  const existing = Array.from({ length: 115 }, (_, i) => ({
+    id: i + 1,
+    seat: "you" as const,
+    text: `Move ${i + 1}`,
+    details: [],
+  }));
+  const appended = appendLog(before, after, catalog, existing);
+  expect(appended).toHaveLength(116);
 });

@@ -44,6 +44,8 @@ import {
   colors,
   board,
   icons,
+  isDistant,
+  formatChoiceOption,
   dogmaPreview,
   pile,
   achievements,
@@ -348,6 +350,26 @@ const promptCopy: Record<string, { title: string; heading: string; note: string 
     heading: "Activate foreseen dogma?",
     note: "Choose whether to activate the dogma of the card you just promoted from your Forecast.",
   },
+  "E043.choose_achievements_exchange": {
+    title: "Telescope",
+    heading: "Choose available achievements",
+    note: "Select available standard achievements to exchange with your Forecast.",
+  },
+  "base.parley_share": {
+    title: "Parley to share",
+    heading: "Return a hand card to share?",
+    note: "You are seated across from the active player. Return a card from your hand to share this dogma, or skip to decline.",
+  },
+  "base.parley_avoid_demand": {
+    title: "Parley against demand",
+    heading: "Return a hand card to avoid demand?",
+    note: "You are seated across from the active player. Return a card from your hand to ignore this demand, or skip to execute it.",
+  },
+  "base.parley_dogma": {
+    title: "Parley distant dogma",
+    heading: "Return a hand card to Parley",
+    note: "Choose a card from your hand to return in order to activate this distant player’s top card.",
+  },
 };
 function Choice({
   q,
@@ -362,12 +384,27 @@ function Choice({
   hide: () => void;
   game: Game;
 }) {
-  const { cards } = useCards();
+  const catalog = useCards();
+  const { cards } = catalog;
   const [chosen, pick] = useState<string[]>([]);
   const card = cards[q.prompt.split(".")[0]];
   const copy = promptCopy[q.prompt];
   const count = q.min === q.max ? String(q.min) : `${q.min}–${q.max}`;
+  const allOptionIds = q.options.map((o) => o.id);
   const items = q.options.map((o) => {
+    const formatted = formatChoiceOption(o.id, allOptionIds, catalog);
+    if (formatted !== null) {
+      return {
+        o,
+        karmaMatch: null,
+        suffix: undefined,
+        seat: undefined,
+        name: formatted,
+        id: o.id,
+        c: null,
+        label: formatted,
+      };
+    }
     const karmaMatch = o.id.match(/^([A-Z]\d{3})\.\d+\.(\w+)$/);
     const [prefix, suffix] = o.id.split(":");
     const seat = seatOrder.find((s) => s === (karmaMatch ? karmaMatch[2] : prefix));
@@ -488,6 +525,7 @@ function Player({
   const score = pile(v, "score", seat);
   const mine = seat === v.viewer;
   const points = mine ? yourPoints(v, c) : 0;
+  const bonus = !mine ? bonusPoints(v, seat, c) : 0;
   const safe = pile(v, "safe", seat);
   const forecast = pile(v, "forecast", seat);
   const display = pile(v, "display", seat).cards?.[0];
@@ -532,11 +570,19 @@ function Player({
               <b>{points}</b> <span>points</span>
             </button>
           ) : (
-            <span data-stat="score" title={`${name}’s score pile is hidden`}>
+            <span
+              data-stat="score"
+              title={
+                bonus > 0
+                  ? `${name}’s score pile is hidden (${score.count} scored card${score.count === 1 ? "" : "s"}) plus ${bonus} visible bonus point${bonus === 1 ? "" : "s"}`
+                  : `${name}’s score pile is hidden`
+              }
+            >
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
               </span>
               <b>{score.count}</b> <span>scored</span>
+              {bonus > 0 && <b className="score-bonus">+{bonus}</b>}
             </span>
           )}
           <button
@@ -706,7 +752,9 @@ function Details({
     : [];
   const primaryLabel = dogma
     ? owner !== v.viewer
-      ? `Activate ${nameOf(game, owner)}’s dogma`
+      ? action.parley
+        ? `Parley · Activate ${nameOf(game, owner)}’s dogma`
+        : `Activate ${nameOf(game, owner)}’s dogma`
       : "Activate dogma"
     : isMuseum
       ? "Meld from Museum"
@@ -725,7 +773,14 @@ function Details({
               <SymbolIcon name={feature} />
               You {ours} · {nameOf(game, other)} {theirs}{" "}
               <span>
-                {dogmaPreview(face.effects, ours, theirs, nameOf(game, other), rivals.length > 1)}
+                {dogmaPreview(
+                  face.effects,
+                  ours,
+                  theirs,
+                  nameOf(game, other),
+                  rivals.length > 1,
+                  isDistant(game.view, v.viewer, other),
+                )}
               </span>
             </p>
           );
@@ -751,6 +806,7 @@ function Details({
                     theirs,
                     nameOf(game, other),
                     rivals.length > 1,
+                    isDistant(v, v.viewer, other),
                   )}
                 </span>
               </p>

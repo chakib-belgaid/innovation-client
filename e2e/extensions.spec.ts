@@ -276,4 +276,110 @@ for (const width of [1440, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({ path: `.data/table-icons-${width}.png`, fullPage: true });
   });
+
+  test(`opponent bonus score and Telescope achievement labels render cleanly at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    const catalog = await (await request.get("/api/catalog")).json();
+    const echoesBonuses = Object.values(
+      catalog.cards as Record<
+        string,
+        {
+          id: string;
+          set: string;
+          color: string;
+          slots: { icon: string | null; bonus_points?: number | null }[];
+        }
+      >,
+    ).filter(
+      (c) => c.set === "echoes" && c.slots.some((s) => s.icon === "bonus" && (s.bonus_points ?? 0) > 0),
+    );
+    const bonus3 = echoesBonuses.find((c) => c.slots.some((s) => s.bonus_points === 3));
+    const bonus1a = echoesBonuses.find(
+      (c) => bonus3 && c.color !== bonus3.color && c.slots.some((s) => s.bonus_points === 1),
+    );
+    const bonus1b = echoesBonuses.find(
+      (c) =>
+        bonus3 &&
+        bonus1a &&
+        c.color !== bonus3.color &&
+        c.color !== bonus1a.color &&
+        c.slots.some((s) => s.bonus_points === 1),
+    );
+    if (!bonus3 || !bonus1a || !bonus1b) {
+      throw new Error("Expected Echoes bonus cards (3, 1, 1) in catalog");
+    }
+
+    const game = position();
+    game.extensions = ["echoes"];
+    // Bot has 0 scored cards but 3+1+1 = 5 visible bonus points!
+    game.view.piles = game.view.piles.filter(
+      (p) => !(p.zone === "score" && p.seat === "bot") && !(p.zone === "board" && p.seat === "bot"),
+    );
+    game.view.piles.push(
+      { zone: "score", seat: "bot", count: 0, attrs: {} },
+      {
+        zone: "board",
+        seat: "bot",
+        key: bonus3.color,
+        count: 1,
+        cards: [bonus3.id],
+        attrs: { splay: "none" },
+      },
+      {
+        zone: "board",
+        seat: "bot",
+        key: bonus1a.color,
+        count: 1,
+        cards: [bonus1a.id],
+        attrs: { splay: "none" },
+      },
+      {
+        zone: "board",
+        seat: "bot",
+        key: bonus1b.color,
+        count: 1,
+        cards: [bonus1b.id],
+        attrs: { splay: "none" },
+      },
+    );
+    game.view.pending = { own: true, seat: "you", prompt: "E043.choose_achievements_exchange" };
+    game.legalActions = [
+      {
+        type: "answer",
+        choice: {
+          prompt: "E043.choose_achievements_exchange",
+          min: 2,
+          max: 2,
+          ordered: false,
+          options: ["3_0", "3_1", "4_0", "5_0"].map((id) => ({ id, enabled: true })),
+        },
+      },
+    ];
+    await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+    await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+    await page.goto("/#play");
+    await page.evaluate(() => document.fonts.ready);
+
+    // Verify Telescope dialog labels (Age 3 (#1), Age 3 (#2), Age 4, Age 5 — never "4 0").
+    const dialog = page.getByRole("dialog", { name: "Telescope" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".choices button")).toHaveText([
+      "Age 3 (#1)",
+      "Age 3 (#2)",
+      "Age 4",
+      "Age 5",
+    ]);
+    await page.screenshot({ path: `.data/telescope-choice-${width}.png`, fullPage: true });
+
+    // Close dialog and inspect opponent's score pill showing "0 scored +5".
+    await dialog.getByRole("button", { name: "Close" }).click();
+    const botScore = page.locator('[data-player="bot"] [data-stat="score"]');
+    await expect(botScore).toContainText("0");
+    await expect(botScore).toContainText("scored");
+    await expect(botScore.locator(".score-bonus")).toHaveText("+5");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: `.data/opponent-bonus-${width}.png`, fullPage: true });
+  });
 }
