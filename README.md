@@ -63,9 +63,9 @@ bun install --frozen-lockfile
 bun run start
 ```
 
-Open `http://127.0.0.1:4173/` and choose **New Game**. Select 2–4 players, choose how many seats are bots vs. friends, pick any combination of extensions, and choose **Start game**. Under **Rules** you can change the achievements needed to win (the final number, expansions included) and the highest age in play; lower values make short games for testing endgames.
+Open `http://127.0.0.1:4173/` and choose **New Game**. Select 2–4 players, choose how many of them are **Humans** (you plus friends; the rest are bots), pick any combination of extensions, and choose **Start game**. Under **Rules** you can change the achievements needed to win (the final number, expansions included) and the highest age in play; lower values make short games for testing endgames.
 
-- **All-bot games:** Set **Your seat** to **Bot** and bots play every seat while you watch from yours. Pause or switch to fast mode from the table toolbar. With a low achievement target this plays a full game to the endgame in seconds, which is handy for testing.
+- **All-bot games:** Set **Humans** to **0** and bots play every seat while you watch from yours. Pause or switch to fast mode from the table toolbar. With a low achievement target this plays a full game to the endgame in seconds, which is handy for testing.
 
 - **Opponent boards** follow the active player; select any opponent tab to inspect their board for the rest of the turn. Each seat keeps a consistent color, name, and emblem across every screen.
 - **Continue / Replace game:** Each browser profile keeps one active match per server port. Closing **New Game** preserves an active match; **Replace game** confirms a fresh deal. Clearing browser cookies drops access to the saved seat.
@@ -77,7 +77,7 @@ PORT=4174 DATA_DIR=.data/expanded bun run start
 
 ### Playing with Friends
 
-1. In **New Game**, choose the total player count, set how many seats go to **Friends**, and enter your display name.
+1. In **New Game**, choose the total player count, set **Humans** to you plus the friends you are inviting, and enter your display name.
 2. After the deal, copy and send one single-use invite link per friend (also available from the toolbar invite button while seats remain open).
 3. Each friend opens their link, enters a name, and clicks **Take your seat**. Choose **Use a bot** beside an unclaimed link if someone cannot join.
 

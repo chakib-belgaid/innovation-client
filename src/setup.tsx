@@ -52,11 +52,12 @@ export function NewGame({
     ...(target !== undefined ? { achievements: target } : {}),
     ...(maxAge !== undefined ? { maxAge } : {}),
   };
-  const [invited, invite] = useState(0);
-  // In an all-bot game a bot plays your seat too and you watch, so there is no room for friends.
-  const [watch, setWatch] = useState(game?.players?.[game.view.viewer]?.kind === "bot");
-  const friends = watch ? 0 : Math.min(invited, players - 1);
-  const bots = players - (watch ? 0 : 1) - friends;
+  // Humans count you and the friends you invite. With none, bots play every seat and you watch.
+  const [chosen, setHumans] = useState(game?.players?.[game.view.viewer]?.kind === "bot" ? 0 : 1);
+  const humans = Math.min(chosen, players);
+  const watch = humans === 0;
+  const friends = Math.max(0, humans - 1);
+  const bots = players - humans;
   const [name, setName] = useState(savedName);
   const saved = game && !game.view.status.finished;
   const [picked, select] = useState<Extension[]>(game?.extensions ?? []);
@@ -117,16 +118,16 @@ export function NewGame({
               {seatOrder.slice(0, players).map((seat, i) => (
                 <span key={seat} data-player={seat}>
                   <Emblem seat={seat} />
-                  {i > 0 && i <= friends
-                    ? `Friend ${i}`
-                    : i === 0 && watch
-                      ? "Your bot"
+                  {i === 0 && watch
+                    ? "Your bot"
+                    : i > 0 && i < humans
+                      ? `Friend ${i}`
                       : playerName[seat]}
                 </span>
               ))}
               <small>
                 {[
-                  friends && `${friends} ${friends === 1 ? "friend" : "friends"}`,
+                  humans && `${humans} ${humans === 1 ? "human" : "humans"}`,
                   bots && `${bots} ${bots === 1 ? "bot" : "bots"}`,
                 ]
                   .filter(Boolean)
@@ -134,53 +135,36 @@ export function NewGame({
               </small>
             </div>
             <div className="player-count">
-              <strong>Friends</strong>
-              <fieldset className="seat-picker" aria-label="Friends to invite">
-                {[0, 1, 2, 3].slice(0, players).map((n) => (
+              <strong>Humans</strong>
+              <fieldset className="seat-picker" aria-label="Human players">
+                {[0, 1, 2, 3, 4].slice(0, players + 1).map((n) => (
                   <button
                     type="button"
-                    aria-label={`${n} ${n === 1 ? "friend" : "friends"}`}
-                    aria-pressed={friends === n}
+                    aria-label={
+                      n === 0 ? "No humans, bots only" : `${n} ${n === 1 ? "human" : "humans"}`
+                    }
+                    aria-pressed={humans === n}
                     key={n}
-                    disabled={busy || (watch && n > 0)}
-                    onClick={() => invite(n)}
+                    disabled={busy}
+                    onClick={() => setHumans(n)}
                   >
                     {n}
                   </button>
                 ))}
               </fieldset>
             </div>
-            <div className="player-count">
-              <strong>Your seat</strong>
-              <fieldset className="seat-picker" aria-label="Who plays your seat">
-                <button
-                  type="button"
-                  aria-pressed={!watch}
-                  disabled={busy}
-                  onClick={() => setWatch(false)}
-                >
-                  You
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={watch}
-                  disabled={busy}
-                  onClick={() => setWatch(true)}
-                >
-                  Bot
-                </button>
-              </fieldset>
-            </div>
             {watch && (
               <p className="invite-note">
-                Bots play every seat and you watch from yours. Pause or speed them up from the table.
+                No humans: bots play every seat and you watch from yours. Pause or speed them up from the
+                table.
               </p>
             )}
             {friends > 0 && (
               <>
                 <NameField value={name} change={setName} />
                 <p className="invite-note">
-                  After the deal you get one invite link per friend. Bots take the other seats.
+                  You and {friends} {friends === 1 ? "friend" : "friends"}. After the deal you get one
+                  invite link per friend. Bots take the other seats.
                 </p>
               </>
             )}
