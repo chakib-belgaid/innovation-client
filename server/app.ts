@@ -89,6 +89,10 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
         const body = await req.json().catch(() => null);
         return reply(await games.join(key, body?.invite, body?.name));
       }
+      if (pathname === "/api/watch") {
+        const body = await req.json().catch(() => null);
+        return reply(await games.spectate(key, body?.watch));
+      }
       if (pathname === "/api/seat") {
         const body = await req.json().catch(() => null);
         return reply(await games.fill(key, body?.seat));

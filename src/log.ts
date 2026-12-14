@@ -211,7 +211,9 @@ function buildMoveEntries(before: Game, after: Game, c: Catalog, splitPending: b
         b.piles.find((p) => p.zone === "board" && p.seat === s && p.count)?.cards?.at(-1);
       const you = opening(b.viewer);
       if (you) {
-        entry.text = `You opened with ${c.cards[you].name}.`;
+        entry.text = after.spectator
+          ? `${nameOf(after, b.viewer)} opened with ${c.cards[you].name}.`
+          : `You opened with ${c.cards[you].name}.`;
         entry.details = b.seats
           .filter((s) => s !== b.viewer)
           .flatMap((s) => {
@@ -365,7 +367,8 @@ function buildMoveEntries(before: Game, after: Game, c: Catalog, splitPending: b
     if (otherDetails.length > 0) {
       entry.details = actorDetails;
       const parentCard = promptSource ?? (historyEntry.card ? c.cards[historyEntry.card] : undefined);
-      const possessive = turnOwner === b.viewer ? "Your" : `${nameOf(after, turnOwner)}’s`;
+      const possessive =
+        turnOwner === b.viewer && !after.spectator ? "Your" : `${nameOf(after, turnOwner)}’s`;
       const verb = b.pending ? "continued" : "resolved";
       const resolution: Entry = {
         id: after.streamSeq + 0.5,

@@ -1,4 +1,4 @@
-import { Bot, Check, Copy, LogIn } from "lucide-react";
+import { Bot, Check, Copy, Eye, LogIn } from "lucide-react";
 import { useId, useState } from "react";
 import { type Game, type Seat, nameOf } from "./model";
 import { Emblem } from "./players";
@@ -24,6 +24,93 @@ export function rememberName(name: string) {
 /** An invite token from a link such as /#join=…, if this page was opened from one. */
 export function inviteFromLink() {
   return location.hash.match(/^#join=([a-f0-9]{64})$/)?.[1] ?? null;
+}
+
+/** A spectator token from a link such as /#watch=…, if this page was opened from one. */
+export function watchFromLink() {
+  return location.hash.match(/^#watch=([a-f0-9]{64})$/)?.[1] ?? null;
+}
+
+/** Someone opened a host's spectator link: they watch the table without a seat. */
+export function WatchGame({
+  busy,
+  error,
+  replacing,
+  watch,
+  close,
+}: {
+  busy: boolean;
+  error: string;
+  replacing: boolean;
+  watch: () => void;
+  close: () => void;
+}) {
+  return (
+    <Modal
+      title="Watch a game"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <div className="join-form">
+        <p>
+          A host shared their table with you. You can follow the game live and see the cards every player
+          can see, but not anyone's hand.
+        </p>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        {replacing && (
+          <p className="replace-note">Watching leaves the game you are playing in this browser.</p>
+        )}
+        <button className="gold" type="button" disabled={busy} onClick={watch}>
+          <Eye />
+          {busy ? "Opening…" : "Watch"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** The host's link for spectators, who see only the cards every player can see. */
+export function WatchLink({ link }: { link: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = new URL(link, location.href).href;
+  const field = useId();
+  return (
+    <section className="invites" aria-label="Spectator link">
+      <p>
+        Anyone with this link can watch the game live. Spectators see only the cards every player can
+        see, never a hand.
+      </p>
+      <div className="invite watch">
+        <input
+          id={field}
+          readOnly
+          value={url}
+          aria-label="Spectator link"
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopied(true);
+            } catch {
+              // Clipboard access needs HTTPS or localhost. Select the link for a manual copy.
+              document.getElementById(field)?.focus();
+            }
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+          {copied ? "Copied" : "Copy link"}
+        </button>
+      </div>
+    </section>
+  );
 }
 
 export function NameField({ value, change }: { value: string; change: (name: string) => void }) {
