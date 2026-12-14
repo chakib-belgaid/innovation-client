@@ -1,5 +1,5 @@
 import { Sparkle, Sparkles, TreePine } from "lucide-react";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { setMusicTheme } from "./sound";
 
@@ -36,6 +36,17 @@ export function GameTheme({ children }: { children: ReactNode }) {
   );
   const [ambient, setAmbient] = useState<boolean>(() => localStorage.getItem("motion") !== "paused");
   useLayoutEffect(() => setMusicTheme(theme), [theme]);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "theme") {
+        setTheme(event.newValue === "christmas" ? "christmas" : "classic");
+      } else if (event.key === "motion") {
+        setAmbient(event.newValue !== "paused");
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   function choose(next: Theme) {
     if (next === theme) return;
     localStorage.setItem("theme", next);

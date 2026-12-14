@@ -460,6 +460,18 @@ export function Guide({ close }: { close: () => void }) {
           Compact view hides the layers. Both views count the same visible symbols. Select any stack to
           inspect its cards and see which symbols contribute.
         </p>
+        <h3>Parley (4+ players)</h3>
+        <p>
+          In four-player games, your immediate neighbors in turn order are adjacent and the player seated
+          across from you is distant. Interactions with adjacent players follow normal rules.
+        </p>
+        <p>
+          To interact with a distant player, you may Parley by returning a card from your hand to the
+          bottom of its deck: return a card to share a distant player’s dogma (even if you have more of
+          the featured symbol), return a card to avoid a distant player’s demand, or return a card on
+          your turn to activate a top card on a distant player’s board (using your own symbols; because
+          you are the active player, that distant opponent must also Parley to share).
+        </p>
         <h3>Claim an achievement</h3>
         <p>
           You need a top card at least as high as the age and five points per age in your score pile. For

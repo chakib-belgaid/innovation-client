@@ -10,6 +10,7 @@ import {
   Layers,
   Star,
   Plus,
+  ChevronLeft,
   ChevronRight,
   Sparkles,
   Eye,
@@ -18,7 +19,7 @@ import {
   Gem,
   Scale,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Face, SetBadge, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
@@ -40,7 +41,10 @@ import {
   supplyAges,
   drawSupply,
   bonusPoints,
+  scorePilePoints,
+  scorePoints,
   yourPoints,
+  parsePrompt,
   colors,
   board,
   icons,
@@ -387,8 +391,25 @@ function Choice({
   const catalog = useCards();
   const { cards } = catalog;
   const [chosen, pick] = useState<string[]>([]);
-  const card = cards[q.prompt.split(".")[0]];
-  const copy = promptCopy[q.prompt];
+  const { base: promptBase, cardId: promptCardId } = parsePrompt(q.prompt);
+  const card = cards[promptBase.split(".")[0]];
+  const contextCard = promptCardId ? cards[promptCardId] : undefined;
+  const copy = promptCopy[promptBase];
+  const modalTitle = card
+    ? card.name
+    : copy && contextCard
+      ? `${copy.title} · ${contextCard.name}`
+      : (copy?.title ?? "Choose");
+  const heading =
+    contextCard && promptBase === "echoes.foreseen_dogma"
+      ? `Activate ${contextCard.name}’s foreseen dogma?`
+      : contextCard && promptBase === "base.parley_share"
+        ? `Return a hand card to share ${contextCard.name}?`
+        : contextCard && promptBase === "base.parley_avoid_demand"
+          ? `Return a hand card to avoid ${contextCard.name}’s demand?`
+          : contextCard && promptBase === "base.parley_dogma"
+            ? `Return a hand card to activate ${contextCard.name}`
+            : (copy?.heading ?? promptName(q.prompt));
   const count = q.min === q.max ? String(q.min) : `${q.min}–${q.max}`;
   const allOptionIds = q.options.map((o) => o.id);
   const items = q.options.map((o) => {
@@ -427,12 +448,17 @@ function Choice({
   });
   const hasCardOptions = items.some((item) => item.c !== null);
   return (
-    <Modal title={card?.name ?? copy?.title ?? "Choose"} close={hide}>
+    <Modal title={modalTitle} close={hide}>
       {card?.effects.map((e) => (
         <p key={e.text}>{e.text}</p>
       ))}
-      <h3>{copy?.heading ?? promptName(q.prompt)}</h3>
+      <h3>{heading}</h3>
       {copy?.note && <p>{copy.note}</p>}
+      {contextCard && (
+        <div className="choice-context" data-card={contextCard.id}>
+          <Face id={contextCard.id} full />
+        </div>
+      )}
       <p>
         Select {count}
         {q.ordered ? " in order" : ""}. {q.min === 0 && "You may skip."}
@@ -524,14 +550,63 @@ function Player({
   const counts = icons(v, seat, c);
   const score = pile(v, "score", seat);
   const mine = seat === v.viewer;
-  const points = mine ? yourPoints(v, c) : 0;
-  const bonus = !mine ? bonusPoints(v, seat, c) : 0;
+  const points = scorePoints(v, seat, c);
+  const pilePts = scorePilePoints(v, seat, c);
+  const bonus = bonusPoints(v, seat, c);
   const safe = pile(v, "safe", seat);
   const forecast = pile(v, "forecast", seat);
   const display = pile(v, "display", seat).cards?.[0];
   const museum = pile(v, "museum", seat);
   const revealedHand = !mine ? (pile(v, "hand", seat).cards ?? []) : [];
   const decrees = heldDecrees(v, seat);
+  const stacksRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ start: false, end: false });
+  const layoutKey = `${compact ? 1 : 0}:${colors
+    .map((color) => {
+      const p = board(v, seat, color);
+      return `${p.count}:${p.attrs.splay ?? "none"}`;
+    })
+    .join("|")}`;
+  useEffect(() => {
+    const el = stacksRef.current;
+    if (!el || !layoutKey) return;
+    const sync = () => {
+      const start = el.scrollLeft > 4;
+      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+      setMore((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(sync) : null;
+    if (resize) {
+      resize.observe(el);
+      for (const child of el.children) resize.observe(child);
+    }
+    const first = el.firstElementChild;
+    const last = el.lastElementChild;
+    const io =
+      typeof IntersectionObserver === "function" && first && last
+        ? new IntersectionObserver(sync, { root: el, threshold: 0.99, rootMargin: "1px" })
+        : null;
+    if (io && first && last) {
+      io.observe(first);
+      io.observe(last);
+    }
+    return () => {
+      el.removeEventListener("scroll", sync);
+      resize?.disconnect();
+      io?.disconnect();
+    };
+  }, [layoutKey]);
+  function scrollStacks(dir: -1 | 1) {
+    const el = stacksRef.current;
+    if (!el) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollBy({
+      left: dir * Math.max(180, el.clientWidth * 0.65),
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }
   return (
     <section
       data-player={seat}
@@ -562,13 +637,27 @@ function Player({
               type="button"
               data-stat="score"
               onClick={() => show("score")}
-              aria-label={`Score: ${points}`}
+              aria-label={`Score: ${points ?? 0}`}
+            >
+              <span className="score-badge" aria-hidden="true">
+                <Star fill="currentColor" strokeWidth={1.75} />
+              </span>
+              <b>{points ?? 0}</b> <span>points</span>
+            </button>
+          ) : points !== null ? (
+            <span
+              data-stat="score"
+              title={
+                bonus > 0
+                  ? `${name}’s score: ${points} points (${pilePts ?? 0} from ${score.count} scored card${score.count === 1 ? "" : "s"} + ${bonus} visible bonus)`
+                  : `${name}’s score: ${points} points (${score.count} scored card${score.count === 1 ? "" : "s"})`
+              }
             >
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
               </span>
               <b>{points}</b> <span>points</span>
-            </button>
+            </span>
           ) : (
             <span
               data-stat="score"
@@ -653,32 +742,58 @@ function Player({
           )}
         </div>
       )}
-      <div className="stacks">
-        {colors.map((color) => {
-          const p = board(v, seat, color);
-          const ids = p.cards ?? [];
-          const id = ids.at(-1);
-          return id ? (
-            <button
-              key={color}
-              type="button"
-              className="stack"
-              data-color={color}
-              aria-description={`${ids.length} cards · ${p.attrs.splay ?? "none"}`}
-              aria-label={`${name} · ${c.cards[id].name}`}
-              onClick={() =>
-                show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay, owner: seat })
-              }
-            >
-              <Stack ids={ids} splay={p.attrs.splay} compact={compact} />
-            </button>
-          ) : (
-            <div key={color} className={`slot ${color}`}>
-              <i />
-              {color}
-            </div>
-          );
-        })}
+      <div
+        className="stacks-wrap"
+        data-more-start={more.start || undefined}
+        data-more-end={more.end || undefined}
+      >
+        <div className="stacks" ref={stacksRef}>
+          {colors.map((color) => {
+            const p = board(v, seat, color);
+            const ids = p.cards ?? [];
+            const id = ids.at(-1);
+            return id ? (
+              <button
+                key={color}
+                type="button"
+                className="stack"
+                data-color={color}
+                aria-description={`${ids.length} cards · ${p.attrs.splay ?? "none"}`}
+                aria-label={`${name} · ${c.cards[id].name}`}
+                onClick={() =>
+                  show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay, owner: seat })
+                }
+              >
+                <Stack ids={ids} splay={p.attrs.splay} compact={compact} />
+              </button>
+            ) : (
+              <div key={color} className={`slot ${color}`}>
+                <i />
+                {color}
+              </div>
+            );
+          })}
+        </div>
+        {more.start && (
+          <button
+            type="button"
+            className="stacks-scroll start"
+            aria-label={`Scroll ${name} board left`}
+            onClick={() => scrollStacks(-1)}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </button>
+        )}
+        {more.end && (
+          <button
+            type="button"
+            className="stacks-scroll end"
+            aria-label={`Scroll ${name} board right`}
+            onClick={() => scrollStacks(1)}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+        )}
       </div>
     </section>
   );
@@ -1337,9 +1452,45 @@ export function Table({ game, entries, send, fill, busy, menu, library, guide, s
           <div className="result">
             <Sparkles />
             <h3>{promptName(v.status.reason ?? "Game over")}</h3>
-            <p>
-              Achievements · {v.seats.map((s) => `${name(s)} ${achievementCount(v, s, c)}`).join(" · ")}
-            </p>
+            <ul className="result-standings" aria-label="Final standings">
+              {[...v.seats]
+                .sort((a, b) => {
+                  const winDiff =
+                    Number(v.status.winners.includes(b)) - Number(v.status.winners.includes(a));
+                  if (winDiff) return winDiff;
+                  const scoreA = scorePoints(v, a, c) ?? -1;
+                  const scoreB = scorePoints(v, b, c) ?? -1;
+                  const achA = achievementCount(v, a, c);
+                  const achB = achievementCount(v, b, c);
+                  if (v.status.reason === "deck_exhaustion") {
+                    return scoreB - scoreA || achB - achA;
+                  }
+                  return achB - achA || scoreB - scoreA;
+                })
+                .map((s) => {
+                  const pts = scorePoints(v, s, c);
+                  const ach = achievementCount(v, s, c);
+                  const won = v.status.winners.includes(s);
+                  return (
+                    <li key={s} data-player={s} data-winner={won || undefined}>
+                      <span className="result-player">
+                        <Emblem seat={s} />
+                        <b>{name(s)}</b>
+                      </span>
+                      <span className="result-metrics">
+                        <span data-stat="score">
+                          <Star fill="currentColor" strokeWidth={1.75} aria-hidden="true" />
+                          {pts !== null ? `${pts} pts` : `${pile(v, "score", s).count} scored`}
+                        </span>
+                        <span data-stat="trophy">
+                          <Trophy aria-hidden="true" />
+                          {ach} ach
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+            </ul>
             <button type="button" className="gold" disabled={busy} onClick={start}>
               New Game
             </button>

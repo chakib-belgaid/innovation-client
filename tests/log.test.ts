@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { position } from "../e2e/table.fixture";
-import { appendLog, describeMove, detailSegments, entryTextSegments } from "../src/log";
+import { appendLog, describeMove, describeMoves, detailSegments, entryTextSegments } from "../src/log";
 import { type Catalog, pile } from "../src/model";
 
 const catalog = {
@@ -191,7 +191,7 @@ test("log reports junked/removed achievement pools, Forecast promotions, opponen
   const entry = describeMove(before, after, catalog);
   expect(entry.text).toBe("Atlas promoted Kaleidoscope from Forecast.");
   expect(entry.card).toBe("E065");
-  expect(entry.details).toContain("Atlas · +6 bonus, Kaleidoscope on top");
+  expect(entry.details).toContain("Atlas · +6 points, Kaleidoscope on top");
   expect(entry.details).toContain("Achievements · Age 5, 6 junked");
   expect(entry.details).toContain("Achievements · Age 8 removed from pool");
 
@@ -214,4 +214,91 @@ test("log reports junked/removed achievement pools, Forecast promotions, opponen
   }));
   const appended = appendLog(before, after, catalog, existing);
   expect(appended).toHaveLength(116);
+});
+
+test("log distinguishes Parley skip vs pay and splits post-choice dogma effects onto the active turn owner", () => {
+  // 1. Atlas skips Parley on Iris's Woodworking -> Sage's share and Iris's meld are attributed to Iris, not Atlas.
+  const before = position();
+  before.view.seats = ["you", "bot", "bot2", "bot3"];
+  before.view.store.turn.active = 3; // Iris's turn
+  before.history.unshift("Iris activated Writing.");
+  before.view.pending = { seat: "bot", own: false, prompt: "base.parley_share:B012" };
+  before.moves = 10;
+  before.view.piles.push(
+    { zone: "hand", seat: "bot2", count: 1, attrs: {} },
+    { zone: "hand", seat: "bot3", count: 1, attrs: {} },
+  );
+  const after = structuredClone(before);
+  after.streamSeq++;
+  after.moves = 11;
+  after.view.pending = null;
+  after.lastChoice = { moves: 11, seat: "bot", prompt: "base.parley_share:B012", skipped: true };
+  pile(after.view, "hand", "bot2").count = 2; // Sage shared
+  pile(after.view, "hand", "bot3").count = 2; // Iris resolved
+
+  const split = describeMoves(before, after, catalog);
+  expect(split).toHaveLength(2);
+  expect(split[1]).toMatchObject({
+    seat: "bot",
+    card: "B012",
+    text: "Atlas declined Parley (did not share Writing).",
+    details: [],
+  });
+  expect(split[0]).toMatchObject({
+    seat: "bot3",
+    card: "B012",
+    text: "Iris’s Writing resolved.",
+    details: ["Sage · +1 in hand", "Iris · +1 in hand"],
+  });
+
+  // 2. Parley avoid demand: skipped vs paid.
+  const avoidBefore = position();
+  avoidBefore.view.seats = ["you", "bot", "bot2", "bot3"];
+  avoidBefore.view.store.turn.active = 3;
+  avoidBefore.view.pending = { seat: "bot", own: false, prompt: "base.parley_avoid_demand:B012" };
+  avoidBefore.moves = 20;
+
+  const skippedDemand = structuredClone(avoidBefore);
+  skippedDemand.moves = 21;
+  skippedDemand.view.pending = null;
+  skippedDemand.lastChoice = {
+    moves: 21,
+    seat: "bot",
+    prompt: "base.parley_avoid_demand:B012",
+    skipped: true,
+  };
+  expect(describeMove(avoidBefore, skippedDemand, catalog).text).toBe(
+    "Atlas skipped Parley (taking Writing demand).",
+  );
+
+  const paidDemand = structuredClone(avoidBefore);
+  paidDemand.moves = 21;
+  paidDemand.view.pending = null;
+  paidDemand.lastChoice = {
+    moves: 21,
+    seat: "bot",
+    prompt: "base.parley_avoid_demand:B012",
+    skipped: false,
+  };
+  expect(describeMove(avoidBefore, paidDemand, catalog).text).toBe(
+    "Atlas paid Parley to avoid Writing demand.",
+  );
+
+  // 3. Opponent public score backs log exact point deltas.
+  const scoreBefore = position();
+  scoreBefore.view.piles.push({
+    zone: "score",
+    seat: "bot",
+    count: 1,
+    backs: [{ age: 3, set: "base" }],
+    attrs: {},
+  });
+  const scoreAfter = structuredClone(scoreBefore);
+  const botScore = pile(scoreAfter.view, "score", "bot");
+  botScore.count = 2;
+  botScore.backs = [
+    { age: 3, set: "base" },
+    { age: 7, set: "echoes" },
+  ];
+  expect(describeMove(scoreBefore, scoreAfter, catalog).details).toContain("Atlas · +7 points");
 });

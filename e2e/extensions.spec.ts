@@ -318,7 +318,16 @@ for (const width of [1440, 390]) {
       (p) => !(p.zone === "score" && p.seat === "bot") && !(p.zone === "board" && p.seat === "bot"),
     );
     game.view.piles.push(
-      { zone: "score", seat: "bot", count: 0, attrs: {} },
+      {
+        zone: "score",
+        seat: "bot",
+        count: 2,
+        backs: [
+          { age: 8, set: "base" },
+          { age: 9, set: "echoes" },
+        ],
+        attrs: {},
+      },
       {
         zone: "board",
         seat: "bot",
@@ -373,13 +382,129 @@ for (const width of [1440, 390]) {
     ]);
     await page.screenshot({ path: `.data/telescope-choice-${width}.png`, fullPage: true });
 
-    // Close dialog and inspect opponent's score pill showing "0 scored +5".
+    // Close dialog and inspect opponent's public score pill showing 17 + 5 = 22 points.
     await dialog.getByRole("button", { name: "Close" }).click();
     const botScore = page.locator('[data-player="bot"] [data-stat="score"]');
-    await expect(botScore).toContainText("0");
-    await expect(botScore).toContainText("scored");
-    await expect(botScore.locator(".score-bonus")).toHaveText("+5");
+    await expect(botScore).toContainText("22");
+    await expect(botScore).toContainText("points");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({ path: `.data/opponent-bonus-${width}.png`, fullPage: true });
+  });
+
+  test(`end screen scores, card-scoped Parley/foreseen prompts, and board scroll cue (${width}px)`, async ({
+    page,
+  }) => {
+    const res = await page.request.get("/api/catalog");
+    const catalog = await res.json();
+    const game = position();
+    game.extensions = ["unseen", "echoes"];
+    game.view.seats = ["you", "bot", "bot2", "bot3"];
+    game.view.store.specials = { you: ["unseen-zen"], bot: [], bot2: [], bot3: ["monument"] };
+    game.view.piles = game.view.piles.filter((p) => !(p.zone === "board" && p.seat === "you"));
+    // Splay 4 stacks right with 6 cards each so purple scrolls off-screen to the right.
+    const redIds = Object.keys(catalog.cards)
+      .filter((id) => catalog.cards[id].color === "red")
+      .slice(0, 6);
+    const yellowIds = Object.keys(catalog.cards)
+      .filter((id) => catalog.cards[id].color === "yellow")
+      .slice(0, 6);
+    const greenIds = Object.keys(catalog.cards)
+      .filter((id) => catalog.cards[id].color === "green")
+      .slice(0, 6);
+    const blueIds = Object.keys(catalog.cards)
+      .filter((id) => catalog.cards[id].color === "blue")
+      .slice(0, 6);
+    const purpleIds = Object.keys(catalog.cards)
+      .filter((id) => catalog.cards[id].color === "purple")
+      .slice(0, 2);
+    game.view.piles.push(
+      { zone: "board", seat: "you", key: "red", count: 6, cards: redIds, attrs: { splay: "right" } },
+      {
+        zone: "board",
+        seat: "you",
+        key: "yellow",
+        count: 6,
+        cards: yellowIds,
+        attrs: { splay: "right" },
+      },
+      { zone: "board", seat: "you", key: "green", count: 6, cards: greenIds, attrs: { splay: "right" } },
+      { zone: "board", seat: "you", key: "blue", count: 6, cards: blueIds, attrs: { splay: "right" } },
+      {
+        zone: "board",
+        seat: "you",
+        key: "purple",
+        count: 2,
+        cards: purpleIds,
+        attrs: { splay: "none" },
+      },
+      { zone: "score", seat: "you", count: 2, cards: ["B095", "B096"], attrs: {} },
+      {
+        zone: "score",
+        seat: "bot3",
+        count: 3,
+        backs: [
+          { age: 10, set: "base" },
+          { age: 9, set: "base" },
+          { age: 8, set: "echoes" },
+        ],
+        attrs: {},
+      },
+      { zone: "achievements", seat: "bot3", key: "1", count: 1, attrs: {} },
+    );
+
+    // 1. Parley prompt with source card context (B001 Archery).
+    game.view.pending = { own: true, seat: "you", prompt: "base.parley_avoid_demand:B001" };
+    game.legalActions = [
+      {
+        type: "answer",
+        choice: {
+          prompt: "base.parley_avoid_demand:B001",
+          min: 0,
+          max: 1,
+          ordered: false,
+          options: [{ id: "B018", enabled: true }],
+        },
+      },
+    ];
+    await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+    await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+    await page.goto("/#play");
+    await page.evaluate(() => document.fonts.ready);
+
+    const parleyDialog = page.getByRole("dialog", { name: /Parley against demand · Archery/ });
+    await expect(parleyDialog).toBeVisible();
+    await expect(parleyDialog.locator('.choice-context[data-card="B001"]')).toBeVisible();
+    await page.screenshot({ path: `.data/parley-context-${width}.png`, fullPage: true });
+    await parleyDialog.getByRole("button", { name: "Close" }).click();
+
+    // 2. Verify horizontal scroll affordance on splayed board stacks and clicking scrolls right.
+    const scrollRight = page.getByRole("button", { name: "Scroll You board right" });
+    await expect(scrollRight).toBeVisible();
+    await page.screenshot({ path: `.data/stacks-scroll-${width}.png`, fullPage: true });
+    await scrollRight.click();
+    await expect(page.getByRole("button", { name: "Scroll You board left" })).toBeVisible();
+
+    // 3. Verify How to Play explains Parley.
+    await page.getByRole("button", { name: "How to Play" }).click();
+    const guide = page.getByRole("dialog", { name: "How to Play" });
+    await expect(guide).toContainText("Parley (4+ players)");
+    await guide.getByRole("button", { name: "Close" }).click();
+
+    // 4. Verify end screen lists both scores and achievements on deck exhaustion.
+    const finished = structuredClone(game);
+    finished.view.pending = null;
+    finished.legalActions = [];
+    finished.view.status = { finished: true, winners: ["bot3"], reason: "deck_exhaustion" };
+    await page.unroute("**/api/game");
+    await page.route("**/api/game", (route) => route.fulfill({ json: finished }));
+    await page.reload();
+    await page.evaluate(() => document.fonts.ready);
+
+    const resultDialog = page.getByRole("dialog", { name: "Iris won" });
+    await expect(resultDialog).toBeVisible();
+    await expect(resultDialog.locator('[data-player="bot3"]')).toContainText("27 pts");
+    await expect(resultDialog.locator('[data-player="bot3"]')).toContainText("2 ach");
+    await expect(resultDialog.locator('[data-player="you"]')).toContainText("19 pts");
+    await page.screenshot({ path: `.data/end-standings-${width}.png`, fullPage: true });
   });
 }

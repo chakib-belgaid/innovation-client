@@ -9,9 +9,10 @@ import {
   board,
   achievementCount,
   bonusPoints,
+  parsePrompt,
   pile,
   drawnAge,
-  yourPoints,
+  scorePoints,
   promptName,
   eras,
 } from "./model";
@@ -49,7 +50,9 @@ export function entryTextSegments(entry: Pick<Entry, "text" | "card">, c: Catalo
   const card = entry.card ? c.cards[entry.card] : undefined;
   if (!card?.name) return [{ offset: 0, text: entry.text }];
   const { text } = entry;
-  const verb = text.match(/ (?:melded|activated|showcased|opened with|responded to|promoted) /);
+  const verb = text.match(
+    / (?:melded|activated|showcased|opened with|responded to|promoted|to share|to avoid|to activate|taking|did not share|skipped) /,
+  );
   let idx = -1;
   if (verb && verb.index !== undefined) {
     const start = verb.index + verb[0].length;
@@ -150,14 +153,14 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
     const delta = pile(b, zone, seat).count - pile(a, zone, seat).count;
     if (delta) notes.push(`${signed(delta)} in ${promptName(zone)}`);
   }
-  const mine = seat === b.viewer;
-  const points = (v: View) => (mine ? yourPoints(v, c) : pile(v, "score", seat).count);
-  const score = points(b) - points(a);
-  if (score) {
-    const unit = mine ? "point" : "scored card";
-    notes.push(`${signed(score)} ${unit}${Math.abs(score) === 1 ? "" : "s"}`);
-  }
-  if (!mine) {
+  const oldPts = scorePoints(a, seat, c);
+  const newPts = scorePoints(b, seat, c);
+  if (oldPts !== null && newPts !== null) {
+    const score = newPts - oldPts;
+    if (score) notes.push(`${signed(score)} point${Math.abs(score) === 1 ? "" : "s"}`);
+  } else {
+    const score = pile(b, "score", seat).count - pile(a, "score", seat).count;
+    if (score) notes.push(`${signed(score)} scored card${Math.abs(score) === 1 ? "" : "s"}`);
     const bonusDelta = bonusPoints(b, seat, c) - bonusPoints(a, seat, c);
     if (bonusDelta) notes.push(`${signed(bonusDelta)} bonus`);
   }
@@ -187,8 +190,7 @@ function changes(a: View, b: View, seat: Seat, c: Catalog, action: string) {
   return notes;
 }
 
-/** Only human-seat projections are compared. A choice never includes option IDs or answers. */
-export function describeMove(before: Game, after: Game, c: Catalog): Entry {
+function buildMoveEntries(before: Game, after: Game, c: Catalog, splitPending: boolean): Entry[] {
   const a = before.view,
     b = after.view;
   // Opening cards are chosen in any order, so look for the seat that just committed.
@@ -198,9 +200,8 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
       : undefined;
   const actor = committed ?? actingSeat(a);
   const name = nameOf(after, actor);
-  const entry = fallback(after.history[0] ?? `${name} played.`, after.streamSeq, c, after);
-  entry.turn = a.store.turn.turnNumber;
-  entry.seat = actor;
+  const historyEntry = fallback(after.history[0] ?? `${name} played.`, after.streamSeq, c, after);
+  const entry: Entry = { ...historyEntry, details: [], turn: a.store.turn.turnNumber, seat: actor };
   if (a.store.turn.phase === "setup") {
     if (b.store.turn.phase === "playing") {
       const opening = (s: Seat) =>
@@ -218,15 +219,25 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
         entry.seat = b.viewer;
       }
     }
-    return entry;
+    return [entry];
   }
+  let promptSource = undefined as Catalog["cards"][string] | undefined;
   if (a.pending) {
-    const prompt = a.pending.prompt;
-    const source = c.cards[prompt.split(".")[0]];
-    if (source) {
-      entry.text = `${name} responded to ${source.name}.`;
-      entry.card = source.id;
-    } else if (prompt === "echoes.promote") {
+    const { base: promptBase, cardId: promptCardId } = parsePrompt(a.pending.prompt);
+    const contextCard = promptCardId ? c.cards[promptCardId] : undefined;
+    const directCard = c.cards[promptBase.split(".")[0]];
+    const source = contextCard ?? directCard;
+    promptSource = source;
+    const choiceMeta =
+      after.lastChoice &&
+      after.lastChoice.seat === actor &&
+      (after.moves === undefined || after.lastChoice.moves === after.moves)
+        ? after.lastChoice
+        : undefined;
+    if (directCard) {
+      entry.text = `${name} responded to ${directCard.name}.`;
+      entry.card = directCard.id;
+    } else if (promptBase === "echoes.promote") {
       const promoted = colors
         .map((color) => {
           const prev = board(a, actor, color).cards?.at(-1);
@@ -242,14 +253,54 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
       } else {
         entry.text = `${name} skipped Forecast promotion.`;
       }
-    } else if (prompt === "echoes.foreseen_dogma") {
-      entry.text = `${name} resolved foreseen dogma.`;
-    } else if (prompt === "base.parley_share") {
-      entry.text = `${name} responded to Parley (share).`;
-    } else if (prompt === "base.parley_avoid_demand") {
-      entry.text = `${name} responded to Parley (avoid demand).`;
-    } else if (prompt === "base.parley_dogma") {
-      entry.text = `${name} paid Parley for a distant dogma.`;
+    } else if (promptBase === "echoes.foreseen_dogma") {
+      const cardName = source?.name;
+      if (choiceMeta?.skipped) {
+        entry.text = cardName
+          ? `${name} skipped ${cardName}’s foreseen dogma.`
+          : `${name} skipped foreseen dogma.`;
+      } else if (choiceMeta) {
+        entry.text = cardName
+          ? `${name} activated ${cardName}’s foreseen dogma.`
+          : `${name} activated foreseen dogma.`;
+      } else {
+        entry.text = cardName
+          ? `${name} resolved ${cardName}’s foreseen dogma.`
+          : `${name} resolved foreseen dogma.`;
+      }
+      if (source) entry.card = source.id;
+    } else if (promptBase === "base.parley_share") {
+      const skipped =
+        choiceMeta !== undefined
+          ? choiceMeta.skipped
+          : pile(b, "hand", actor).count === pile(a, "hand", actor).count &&
+            changes(a, b, actor, c, "").length === 0;
+      entry.text = skipped
+        ? source
+          ? `${name} declined Parley (did not share ${source.name}).`
+          : `${name} declined Parley (did not share).`
+        : source
+          ? `${name} paid Parley to share ${source.name}.`
+          : `${name} paid Parley to share.`;
+      if (source) entry.card = source.id;
+    } else if (promptBase === "base.parley_avoid_demand") {
+      const skipped =
+        choiceMeta !== undefined
+          ? choiceMeta.skipped
+          : pile(b, "hand", actor).count >= pile(a, "hand", actor).count;
+      entry.text = skipped
+        ? source
+          ? `${name} skipped Parley (taking ${source.name} demand).`
+          : `${name} skipped Parley (taking demand).`
+        : source
+          ? `${name} paid Parley to avoid ${source.name} demand.`
+          : `${name} paid Parley to avoid demand.`;
+      if (source) entry.card = source.id;
+    } else if (promptBase === "base.parley_dogma") {
+      entry.text = source
+        ? `${name} paid Parley to activate ${source.name}.`
+        : `${name} paid Parley for a distant dogma.`;
+      if (source) entry.card = source.id;
     } else {
       entry.text = `${name} made a choice.`;
     }
@@ -257,10 +308,12 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     const age = drawnAge(a, b);
     if (age !== undefined) entry.text = `${name} drew from Age ${age}.`;
   }
+  const seatDetails: { seat: Seat; line: string }[] = [];
   for (const s of b.seats) {
     const notes = changes(a, b, s, c, s === actor ? entry.text : "");
-    if (notes.length) entry.details.push(`${nameOf(after, s)} · ${notes.join(", ")}`);
+    if (notes.length) seatDetails.push({ seat: s, line: `${nameOf(after, s)} · ${notes.join(", ")}` });
   }
+  const tableDetails: string[] = [];
   const junkedAges: number[] = [];
   const movedAges: number[] = [];
   const addedAges: number[] = [];
@@ -282,24 +335,58 @@ export function describeMove(before: Game, after: Game, c: Catalog): Entry {
     }
     if (poolDelta > 0) addedAges.push(age);
   }
-  if (junkedAges.length) entry.details.push(`Achievements · Age ${junkedAges.join(", ")} junked`);
+  if (junkedAges.length) tableDetails.push(`Achievements · Age ${junkedAges.join(", ")} junked`);
   if (movedAges.length)
-    entry.details.push(`Achievements · Age ${movedAges.join(", ")} removed from pool`);
-  if (addedAges.length) entry.details.push(`Achievements · Age ${addedAges.join(", ")} added to pool`);
+    tableDetails.push(`Achievements · Age ${movedAges.join(", ")} removed from pool`);
+  if (addedAges.length) tableDetails.push(`Achievements · Age ${addedAges.join(", ")} added to pool`);
   const junkedSpecials = (a.store.specialPool ?? []).filter(
     (id) =>
       !(b.store.specialPool ?? []).includes(id) &&
       !b.seats.some((seat) => (b.store.specials[seat] ?? []).includes(id)),
   );
   for (const id of junkedSpecials) {
-    entry.details.push(`Achievements · ${c.special?.[id]?.name ?? promptName(id)} junked`);
+    tableDetails.push(`Achievements · ${c.special?.[id]?.name ?? promptName(id)} junked`);
   }
   if (b.status.finished) {
     const winners = b.status.winners;
     const winner = winners.length ? `${winners.map((s) => nameOf(after, s)).join(" & ")} won` : "Draw";
-    entry.details.push(`${winner} · ${promptName(b.status.reason ?? "Game over")}`);
+    tableDetails.push(`${winner} · ${promptName(b.status.reason ?? "Game over")}`);
   }
-  return entry;
+  const turnOwner = a.seats[a.store.turn.active];
+  if (splitPending && a.pending && turnOwner && actor !== turnOwner) {
+    const actorDetails = seatDetails.filter((d) => d.seat === actor).map((d) => d.line);
+    const otherDetails = [
+      ...seatDetails.filter((d) => d.seat !== actor).map((d) => d.line),
+      ...tableDetails,
+    ];
+    if (otherDetails.length > 0) {
+      entry.details = actorDetails;
+      const parentCard = promptSource ?? (historyEntry.card ? c.cards[historyEntry.card] : undefined);
+      const possessive = turnOwner === b.viewer ? "Your" : `${nameOf(after, turnOwner)}’s`;
+      const verb = b.pending ? "continued" : "resolved";
+      const resolution: Entry = {
+        id: after.streamSeq + 0.5,
+        turn: a.store.turn.turnNumber,
+        seat: turnOwner,
+        text: parentCard ? `${possessive} ${parentCard.name} ${verb}.` : `${possessive} turn ${verb}.`,
+        details: otherDetails,
+        card: parentCard?.id,
+      };
+      return [resolution, entry];
+    }
+  }
+  entry.details = [...seatDetails.map((d) => d.line), ...tableDetails];
+  return [entry];
+}
+
+/** Only human-seat projections are compared. A choice never includes option IDs or answers. */
+export function describeMove(before: Game, after: Game, c: Catalog): Entry {
+  return buildMoveEntries(before, after, c, false)[0];
+}
+
+/** Splits post-choice dogma effects onto the active turn owner so another seat's choice does not claim them. */
+export function describeMoves(before: Game, after: Game, c: Catalog): Entry[] {
+  return buildMoveEntries(before, after, c, true);
 }
 
 const key = "innovation.live-log";
@@ -329,10 +416,10 @@ export function catchUp(before: Game, next: Game, c: Catalog, entries: Entry[]) 
   return { entries: appendLog(before, next, c, entries), animate: true };
 }
 export function appendLog(before: Game, next: Game, c: Catalog, entries: Entry[]) {
-  const entry = describeMove(before, next, c);
+  const added = describeMoves(before, next, c);
   // Both opening cards become public together.
   const previous = before.view.store.turn.phase === "setup" ? [] : entries;
-  const updated = [entry, ...previous];
+  const updated = [...added, ...previous];
   try {
     sessionStorage.setItem(
       key,
