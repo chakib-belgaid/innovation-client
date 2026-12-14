@@ -180,6 +180,7 @@ function App() {
     friends = 0,
     name = "",
     rules: GameRules = {},
+    autoplay = false,
   ) {
     if (busy) return;
     working(true);
@@ -190,6 +191,7 @@ function App() {
           ...(players > 2 ? { players } : {}),
           ...(friends ? { friends, name } : {}),
           ...(Object.keys(rules).length ? { rules } : {}),
+          ...(autoplay ? { autoplay } : {}),
         }),
       );
       navigate(null);
@@ -228,14 +230,31 @@ function App() {
     },
     [game, busy, entries, catalog, prepareEffects, sync],
   );
+  // In an all-bot game the host only watches, so they can pause the bots or speed them up.
+  const watching = !!game && game.players?.[game.view.viewer]?.kind === "bot";
+  const [paused, pause] = useState(false);
+  const watchedMatch = watching ? game.view.matchId : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new watched table starts running.
+  useEffect(() => pause(false), [watchedMatch]);
+  const [fast, setFast] = useState(() => localStorage.getItem("botPace") === "fast");
+  const autopilot = watching
+    ? {
+        paused,
+        pause: () => pause((p) => !p),
+        fast,
+        speed: () => {
+          localStorage.setItem("botPace", fast ? "normal" : "fast");
+          setFast(!fast);
+        },
+      }
+    : undefined;
   useEffect(() => {
     if (!game || !table || busy || error || screen || !botTurn(game)) return;
-    const timer = setTimeout(
-      () => void send(-1),
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 60 : 740,
-    );
+    if (watching && paused) return;
+    const quick = (watching && fast) || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = setTimeout(() => void send(-1), quick ? 60 : 740);
     return () => clearTimeout(timer);
-  }, [game, busy, table, error, screen, send]);
+  }, [game, busy, table, error, screen, send, watching, paused, fast]);
   const shared = {
     busy,
     start: () => navigate("new"),
@@ -254,6 +273,7 @@ function App() {
             send={send}
             fill={fill}
             menu={() => open(false)}
+            autopilot={autopilot}
           />
         ) : (
           <Menu {...shared} game={game} resume={() => open(true)} />
