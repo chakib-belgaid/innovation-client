@@ -25,10 +25,11 @@ import {
   StepForward,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useRef, useState } from "react";
 import { CardBack, Face, SetBadge, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
+  type BoardDogmaSummary,
   type Color,
   type DecreeId,
   decreeIds,
@@ -57,6 +58,7 @@ import {
   isDistant,
   formatChoiceOption,
   dogmaPreview,
+  summarizeBoardDogma,
   pile,
   achievements,
   achievementCount,
@@ -65,6 +67,7 @@ import {
   figureAchievements,
   heldDecrees,
   specials,
+  specialProgress,
   promptName,
   needsBot,
   updatedSelection,
@@ -72,7 +75,7 @@ import {
 } from "./model";
 import { Emblem } from "./players";
 import { Endgame } from "./endgame";
-import { Journal, Entries } from "./journal";
+import { HistoryPanel, Journal } from "./journal";
 import { Invites, WatchLink } from "./invite";
 import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
@@ -381,6 +384,11 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
       <div className="special-list">
         {enabled.map((id) => {
           const owner = v.seats.find((seat) => v.store.specials[seat]?.includes(id));
+          const available = !owner && v.store.specialPool.includes(id);
+          const progress = available ? specialProgress(v, v.viewer, id, catalog) : null;
+          const pct = progress
+            ? Math.min(100, Math.round((progress.current / progress.target) * 100))
+            : 0;
           return (
             <div key={id} className="special" data-player={owner} data-special={id}>
               <img src={`/art/${id}.webp`} alt="" />
@@ -393,7 +401,7 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
                         <Emblem seat={owner} />
                         {nameOf(game, owner)}
                       </>
-                    ) : v.store.specialPool.includes(id) ? (
+                    ) : available ? (
                       "Available"
                     ) : (
                       "Removed"
@@ -404,6 +412,29 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
                   {goals[id as Special] ??
                     catalog.special[id].description.split(", or claim via")[0].replace(/\.?$/, ".")}
                 </p>
+                {progress && (
+                  <div
+                    className="special-progress"
+                    data-ready={(progress.met ?? progress.current >= progress.target) || undefined}
+                  >
+                    <div className="special-progress-row">
+                      <span className="special-progress-value">{progress.label}</span>
+                      {progress.detail && (
+                        <span className="special-progress-detail">{progress.detail}</span>
+                      )}
+                    </div>
+                    <div
+                      className="special-progress-track"
+                      role="progressbar"
+                      aria-label={`${catalog.special?.[id]?.name ?? promptName(id)} progress`}
+                      aria-valuenow={Math.min(progress.current, progress.target)}
+                      aria-valuemin={0}
+                      aria-valuemax={progress.target}
+                    >
+                      <span className="special-progress-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -725,12 +756,14 @@ function Player({
   enabled,
   seat,
   name,
+  nameOfSeat,
   show,
   compact,
   active,
   allHands,
 }: {
   name: string;
+  nameOfSeat: (seat: Seat) => string;
   compact: boolean;
   /** The admin sees this hand because bots play every seat, not because it was shared. */
   allHands?: boolean;
@@ -755,6 +788,131 @@ function Player({
   const decrees = heldDecrees(v, seat);
   const stacksRef = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ start: false, end: false });
+  const tipId = useId();
+  const tipRef = useRef<HTMLDivElement>(null);
+  const tipOpenTimer = useRef<number | null>(null);
+  const tipCloseTimer = useRef<number | null>(null);
+  const tipActiveRef = useRef(false);
+  const [dogmaTip, setDogmaTip] = useState<{
+    color: Color;
+    summary: BoardDogmaSummary;
+    left: number;
+    top: number;
+  } | null>(null);
+
+  const clearTipTimers = useCallback(() => {
+    if (tipOpenTimer.current !== null) {
+      window.clearTimeout(tipOpenTimer.current);
+      tipOpenTimer.current = null;
+    }
+    if (tipCloseTimer.current !== null) {
+      window.clearTimeout(tipCloseTimer.current);
+      tipCloseTimer.current = null;
+    }
+  }, []);
+
+  const dismissTip = useCallback(() => {
+    clearTipTimers();
+    tipActiveRef.current = false;
+    setDogmaTip(null);
+  }, [clearTipTimers]);
+
+  const scheduleTip = useCallback(
+    (color: Color, anchor: HTMLElement, pointerType?: string) => {
+      if (pointerType === "touch") return;
+      if (window.matchMedia?.("(hover: none)").matches) return;
+      const summary = summarizeBoardDogma(v, seat, color, c, nameOfSeat);
+      if (!summary || summary.lines.length === 0) {
+        dismissTip();
+        return;
+      }
+      clearTipTimers();
+      const showNow = () => {
+        const rect = anchor.getBoundingClientRect();
+        const tipWidth = Math.min(296, window.innerWidth - 24);
+        const estHeight = 46 + summary.lines.length * 22;
+        const left = Math.max(
+          12,
+          Math.min(rect.left + rect.width / 2 - tipWidth / 2, window.innerWidth - tipWidth - 12),
+        );
+        const above = rect.top - estHeight - 10;
+        const top =
+          above >= 12 ? above : Math.min(rect.bottom + 10, window.innerHeight - estHeight - 12);
+        tipActiveRef.current = true;
+        setDogmaTip({ color, summary, left: Math.round(left), top: Math.round(top) });
+      };
+      if (tipActiveRef.current) {
+        showNow();
+      } else {
+        tipOpenTimer.current = window.setTimeout(() => {
+          tipOpenTimer.current = null;
+          showNow();
+        }, 200);
+      }
+    },
+    [v, seat, c, nameOfSeat, clearTipTimers, dismissTip],
+  );
+
+  const scheduleHideTip = useCallback(() => {
+    if (tipOpenTimer.current !== null) {
+      window.clearTimeout(tipOpenTimer.current);
+      tipOpenTimer.current = null;
+    }
+    if (tipCloseTimer.current !== null) window.clearTimeout(tipCloseTimer.current);
+    tipCloseTimer.current = window.setTimeout(() => {
+      tipCloseTimer.current = null;
+      tipActiveRef.current = false;
+      setDogmaTip(null);
+    }, 100);
+  }, []);
+
+  useEffect(() => {
+    const el = tipRef.current;
+    if (!el || typeof el.showPopover !== "function") return;
+    if (dogmaTip) {
+      try {
+        if (!el.matches(":popover-open")) el.showPopover();
+      } catch {
+        // Ignore if detached or already open.
+      }
+    } else {
+      try {
+        if (el.matches(":popover-open")) el.hidePopover();
+      } catch {
+        // Ignore if already hidden.
+      }
+    }
+  }, [dogmaTip]);
+
+  useEffect(() => {
+    const el = tipRef.current;
+    if (!el) return;
+    const keep = () => {
+      if (tipCloseTimer.current !== null) {
+        window.clearTimeout(tipCloseTimer.current);
+        tipCloseTimer.current = null;
+      }
+    };
+    el.addEventListener("pointerenter", keep);
+    el.addEventListener("pointerleave", scheduleHideTip);
+    return () => {
+      el.removeEventListener("pointerenter", keep);
+      el.removeEventListener("pointerleave", scheduleHideTip);
+    };
+  }, [scheduleHideTip]);
+
+  useEffect(() => {
+    if (!dogmaTip) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      dismissTip();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dogmaTip, dismissTip]);
+
+  useEffect(() => () => clearTipTimers(), [clearTipTimers]);
+
   const layoutKey = `${compact ? 1 : 0}:${colors
     .map((color) => {
       const p = board(v, seat, color);
@@ -1042,10 +1200,18 @@ function Player({
                 className="stack"
                 data-color={color}
                 aria-description={`${ids.length} cards · ${p.attrs.splay ?? "none"}`}
+                aria-describedby={dogmaTip?.color === color ? tipId : undefined}
                 aria-label={`${name} · ${c.cards[id].name}`}
-                onClick={() =>
-                  show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay, owner: seat })
-                }
+                onPointerEnter={(e) => scheduleTip(color, e.currentTarget, e.pointerType)}
+                onPointerLeave={scheduleHideTip}
+                onFocus={(e) => {
+                  if (e.currentTarget.matches(":focus-visible")) scheduleTip(color, e.currentTarget);
+                }}
+                onBlur={scheduleHideTip}
+                onClick={() => {
+                  dismissTip();
+                  show({ kind: "inspect", id, stack: p.cards, splay: p.attrs.splay, owner: seat });
+                }}
               >
                 <Stack ids={ids} splay={p.attrs.splay} compact={compact} />
               </button>
@@ -1076,6 +1242,44 @@ function Player({
           >
             <ChevronRight aria-hidden="true" />
           </button>
+        )}
+      </div>
+      <div
+        ref={tipRef}
+        id={tipId}
+        popover="manual"
+        role="tooltip"
+        className="dogma-tooltip"
+        data-color={dogmaTip?.color}
+        style={
+          dogmaTip
+            ? ({ "--tip-left": `${dogmaTip.left}px`, "--tip-top": `${dogmaTip.top}px` } as CSSProperties)
+            : undefined
+        }
+      >
+        {dogmaTip && (
+          <>
+            <div className="dogma-tip-head">
+              <SymbolIcon name={dogmaTip.summary.icon} />
+              <span className="dogma-tip-name">{dogmaTip.summary.cardName}</span>
+              {dogmaTip.summary.echoCount > 0 && (
+                <span className="dogma-tip-echo">
+                  +{dogmaTip.summary.echoCount} {dogmaTip.summary.echoCount === 1 ? "Echo" : "Echoes"}
+                </span>
+              )}
+            </div>
+            <ul className="dogma-tip-list">
+              {dogmaTip.summary.lines.map((line) => (
+                <li key={line.seat} className="dogma-tip-row" data-player={line.seat}>
+                  <span className="dogma-tip-counts">
+                    <span className="dogma-tip-dot" aria-hidden="true" />
+                    {dogmaTip.summary.ownerName} {dogmaTip.summary.ownerCount} · {line.name} {line.count}
+                  </span>
+                  <span className="dogma-tip-outcome">{line.summary}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </section>
@@ -1413,10 +1617,74 @@ export function Table({
         ? actor
         : (entries.find((e) => e.seat !== v.viewer)?.seat ?? rivals[0]);
   const [compact, setCompact] = useState(() => localStorage.getItem("compact") === "on");
+  const [logCollapsed, setLogCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("innovation.logCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [panel, show] = useState<Panel>(null);
   const [logCard, inspectLogCard] = useState<string | null>(null);
   const [hidden, hide] = useState<number | null>(null);
   const [review, reviewGame] = useState(false);
+  const latestEntryId = entries[0]?.id ?? 0;
+  const [seenState, setSeenState] = useState<{ matchId: string; id: number }>(() => ({
+    matchId: v.matchId,
+    id: latestEntryId,
+  }));
+  const seenEntryId = seenState.matchId === v.matchId ? seenState.id : latestEntryId;
+  useEffect(() => {
+    if (seenState.matchId !== v.matchId || (!logCollapsed && seenEntryId !== latestEntryId)) {
+      setSeenState({ matchId: v.matchId, id: latestEntryId });
+    } else if (panel === "history" && seenEntryId !== latestEntryId) {
+      setSeenState({ matchId: v.matchId, id: latestEntryId });
+    }
+  }, [v.matchId, latestEntryId, logCollapsed, panel, seenEntryId, seenState.matchId]);
+  const unreadLogCount =
+    logCollapsed && panel !== "history" ? entries.filter((e) => e.id > seenEntryId).length : 0;
+  const toggleLogCollapsed = useCallback(() => {
+    setLogCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("innovation.logCollapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+      if (!next) {
+        setSeenState({ matchId: v.matchId, id: latestEntryId });
+      }
+      return next;
+    });
+  }, [v.matchId, latestEntryId]);
+  useEffect(() => {
+    if (setup) return;
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.isContentEditable) return true;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (isEditable(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (key === "l" && panel === null && !logCard) {
+        e.preventDefault();
+        toggleLogCollapsed();
+      } else if (key === "h" && !logCard) {
+        if (panel === "history") {
+          e.preventDefault();
+          show(null);
+        } else if (panel === null) {
+          e.preventDefault();
+          show("history");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setup, panel, logCard, toggleLogCollapsed]);
   const hand = pile(v, "hand", v.viewer).cards ?? [];
   const draw = actions.find((a) => a.type === "draw");
   const age = supplyAges(v).find((age) => draw && age >= draw.age && drawSupply(v, age));
@@ -1524,7 +1792,7 @@ export function Table({
             className="circle"
             type="button"
             aria-label="Match history"
-            title="Match history"
+            title="Match history (H)"
             onClick={() => show("history")}
           >
             <ScrollText />
@@ -1595,13 +1863,16 @@ export function Table({
           </div>
         </section>
       ) : (
-        <div className="match-layout">
+        <div className="match-layout" data-log-collapsed={logCollapsed || undefined}>
           <Journal
             entries={entries}
             pending={v.pending}
             name={name}
             open={() => show("history")}
             inspect={inspectLogCard}
+            collapsed={logCollapsed}
+            unread={unreadLogCount}
+            onToggleCollapse={toggleLogCollapsed}
           />
           <div className={`playfield ${compact ? "compact" : ""}`}>
             <div className="opponent-area">
@@ -1633,6 +1904,7 @@ export function Table({
                 v={v}
                 seat={focused}
                 name={name(focused)}
+                nameOfSeat={name}
                 active={!v.status.finished && actor === focused}
                 show={show}
                 allHands={game.admin?.allHands}
@@ -1645,6 +1917,7 @@ export function Table({
               v={v}
               seat={v.viewer}
               name={name(v.viewer)}
+              nameOfSeat={name}
               active={!v.status.finished && actor === v.viewer}
               show={show}
             />
@@ -1777,11 +2050,7 @@ export function Table({
       )}
       {panel === "history" && (
         <Modal title="Match history" close={close}>
-          {entries.length === 0 ? (
-            <p>Choose an opening card to begin.</p>
-          ) : (
-            <Entries entries={entries} inspect={inspectLogCard} />
-          )}
+          <HistoryPanel entries={entries} seats={v.seats} name={name} inspect={inspectLogCard} />
         </Modal>
       )}
       {typeof panel === "object" &&

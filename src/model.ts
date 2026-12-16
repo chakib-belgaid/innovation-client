@@ -668,3 +668,439 @@ export function dogmaPreview(
     return shares ? `${shareText} · Compel applies` : "Compel applies";
   return shares ? shareText : "No dogma effects";
 }
+
+export type BoardDogmaLine = {
+  seat: Seat;
+  name: string;
+  count: number;
+  summary: string;
+};
+
+export type BoardDogmaSummary = {
+  cardId: string;
+  cardName: string;
+  owner: Seat;
+  ownerName: string;
+  icon: string;
+  ownerCount: number;
+  echoCount: number;
+  lines: BoardDogmaLine[];
+};
+
+/** Computes a compact dogma share/demand preview for a stack's top card (from that stack owner's perspective). */
+export function summarizeBoardDogma(
+  v: View,
+  seat: Seat,
+  color: Color,
+  c: Catalog,
+  nameOfSeat: (s: Seat) => string,
+): BoardDogmaSummary | null {
+  const stack = board(v, seat, color);
+  const ids = stack.cards ?? [];
+  const topId = ids.at(-1);
+  if (!topId) return null;
+  const card = c.cards[topId];
+  if (!card?.featured) return null;
+  const hasDogma = card.effects.some(
+    (e) => e.kind === "non_demand" || e.kind === "demand" || e.kind === "compel" || e.kind === "echo",
+  );
+  if (!hasDogma) return null;
+  const icon = card.featured;
+  const ownerCount = icons(v, seat, c)[icon] ?? 0;
+  const others = (v.seats ?? []).filter((s) => s !== seat && !v.store?.eliminated?.includes(s));
+  const echoCount = activeStackEchoes(c, ids, stack.attrs.splay ?? "none").length;
+  const lines: BoardDogmaLine[] = others.map((other) => {
+    const theirs = icons(v, other, c)[icon] ?? 0;
+    const otherName = nameOfSeat(other);
+    return {
+      seat: other,
+      name: otherName,
+      count: theirs,
+      summary: dogmaPreview(
+        card.effects,
+        ownerCount,
+        theirs,
+        otherName,
+        others.length > 1,
+        isDistant(v, seat, other),
+      ),
+    };
+  });
+  return {
+    cardId: topId,
+    cardName: card.name,
+    owner: seat,
+    ownerName: nameOfSeat(seat),
+    icon,
+    ownerCount,
+    echoCount,
+    lines,
+  };
+}
+
+export type SpecialProgress = {
+  current: number;
+  target: number;
+  label: string;
+  detail?: string;
+  /** True when every condition (including compound Age + constraint rules) is satisfied. */
+  met?: boolean;
+};
+
+const WORD_NUMBERS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+};
+
+function parseCountToken(raw: string): number | null {
+  const lower = raw.toLowerCase();
+  if (lower in WORD_NUMBERS) return WORD_NUMBERS[lower];
+  const n = Number(lower);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+const ICON_WORDS: Record<string, { key: string; plural: string }> = {
+  castle: { key: "castle", plural: "castles" },
+  castles: { key: "castle", plural: "castles" },
+  crown: { key: "crown", plural: "crowns" },
+  crowns: { key: "crown", plural: "crowns" },
+  leaf: { key: "leaf", plural: "leaves" },
+  leaves: { key: "leaf", plural: "leaves" },
+  bulb: { key: "bulb", plural: "bulbs" },
+  bulbs: { key: "bulb", plural: "bulbs" },
+  factory: { key: "factory", plural: "factories" },
+  factories: { key: "factory", plural: "factories" },
+  clock: { key: "clock", plural: "clocks" },
+  clocks: { key: "clock", plural: "clocks" },
+  hex: { key: "hex", plural: "hexes" },
+  hexes: { key: "hex", plural: "hexes" },
+  echo: { key: "echo", plural: "echoes" },
+  echoes: { key: "echo", plural: "echoes" },
+  person: { key: "person", plural: "persons" },
+  persons: { key: "person", plural: "persons" },
+  flag: { key: "flag", plural: "flags" },
+  flags: { key: "flag", plural: "flags" },
+  fountain: { key: "fountain", plural: "fountains" },
+  fountains: { key: "fountain", plural: "fountains" },
+};
+
+const SINGLE_TURN_RE = /\b(?:in a single turn|in one turn|on your turn|during a single)\b/i;
+
+function topCardsOf(v: View, seat: Seat, catalog: Catalog): Card[] {
+  return colors.flatMap((color) => {
+    const top = board(v, seat, color).cards?.at(-1);
+    const card = top ? catalog.cards[top] : undefined;
+    return card ? [card] : [];
+  });
+}
+
+function highestTopAge(v: View, seat: Seat, catalog: Catalog): number {
+  return topCardsOf(v, seat, catalog).reduce((max, card) => Math.max(max, card.value), 0);
+}
+
+function colorVisibleSlots(v: View, seat: Seat, color: Color, catalog: Catalog) {
+  const p = board(v, seat, color);
+  return (
+    p.cards?.flatMap((id, i, ids) =>
+      exposedSlots(catalog, id, p.attrs.splay ?? "none", i === ids.length - 1),
+    ) ?? []
+  );
+}
+
+/** Computes live progress toward a board-state special achievement for a seat, or null if not board-trackable. */
+export function specialProgress(
+  v: View,
+  seat: Seat,
+  id: string,
+  catalog: Catalog,
+): SpecialProgress | null {
+  const counts = icons(v, seat, catalog);
+  const tops = topCardsOf(v, seat, catalog);
+  const topAge = highestTopAge(v, seat, catalog);
+
+  // Base set (5)
+  if (id === "world") {
+    const current = counts.clock ?? 0;
+    return { current, target: 12, label: `${current}/12 clocks`, met: current >= 12 };
+  }
+  if (id === "empire") {
+    const missing: string[] = [];
+    let met = 0;
+    for (const icon of standardIcons) {
+      const n = counts[icon] ?? 0;
+      if (n >= 3) met += 1;
+      else missing.push(`${icon} ${n}/3`);
+    }
+    return {
+      current: met,
+      target: standardIcons.length,
+      label: `${met}/${standardIcons.length} icons ≥3`,
+      detail: missing.length ? missing.join(" · ") : "All icons ≥3",
+      met: met >= standardIcons.length,
+    };
+  }
+  if (id === "wonder") {
+    const splayed = colors.filter((color) => {
+      const dir = board(v, seat, color).attrs.splay ?? "none";
+      return dir === "right" || dir === "up" || dir === "aslant";
+    }).length;
+    return { current: splayed, target: 5, label: `${splayed}/5 colors splayed`, met: splayed >= 5 };
+  }
+  if (id === "universe") {
+    const high = tops.filter((card) => card.value >= 8).length;
+    return { current: high, target: 5, label: `${high}/5 top cards ≥8`, met: high >= 5 };
+  }
+  if (id === "monument") {
+    const demands = tops.filter((card) => card.effects.some((e) => e.kind === "demand")).length;
+    return { current: demands, target: 4, label: `${demands}/4 demand tops`, met: demands >= 4 };
+  }
+
+  // Echoes of the Past (5)
+  if (id === "echoes-supremacy") {
+    let bestCount = 0;
+    let bestIcon = "";
+    for (const icon of standardIcons) {
+      const qualifying = colors.filter(
+        (color) => colorVisibleSlots(v, seat, color, catalog).filter((s) => s.icon === icon).length >= 3,
+      ).length;
+      if (qualifying > bestCount) {
+        bestCount = qualifying;
+        bestIcon = icon;
+      }
+    }
+    return {
+      current: bestCount,
+      target: 4,
+      label: `${bestCount}/4 colors ≥3`,
+      detail: bestCount > 0 ? `best: ${bestIcon}` : "3+ same icon per color",
+      met: bestCount >= 4,
+    };
+  }
+  if (id === "echoes-destiny") {
+    const current = pile(v, "forecast", seat).count;
+    return { current, target: 5, label: `${current}/5 in Forecast`, met: current >= 5 };
+  }
+  if (id === "echoes-wealth") {
+    const current = visibleSlots(v, seat, catalog).filter((s) => s.icon === "bonus").length;
+    return { current, target: 8, label: `${current}/8 bonuses`, met: current >= 8 };
+  }
+  if (id === "echoes-heritage") {
+    let bestCount = 0;
+    let bestColor = "";
+    for (const color of colors) {
+      const hexes = colorVisibleSlots(v, seat, color, catalog).filter((s) => s.icon === "hex").length;
+      if (hexes > bestCount) {
+        bestCount = hexes;
+        bestColor = color;
+      }
+    }
+    return {
+      current: bestCount,
+      target: 8,
+      label: `${bestCount}/8 hexes in 1 color`,
+      detail: bestCount > 0 ? `${bestColor} ${bestCount}/8` : undefined,
+      met: bestCount >= 8,
+    };
+  }
+  if (id === "echoes-history") {
+    let bestCount = 0;
+    let bestColor = "";
+    for (const color of colors) {
+      const p = board(v, seat, color);
+      const count = activeStackEchoes(catalog, p.cards ?? [], p.attrs.splay ?? "none").reduce(
+        (sum, item) => sum + item.effects.length,
+        0,
+      );
+      if (count > bestCount) {
+        bestCount = count;
+        bestColor = color;
+      }
+    }
+    return {
+      current: bestCount,
+      target: 4,
+      label: `${bestCount}/4 echoes in 1 color`,
+      detail: bestCount > 0 ? `${bestColor} ${bestCount}/4` : undefined,
+      met: bestCount >= 4,
+    };
+  }
+
+  // The Unseen (5)
+  if (id === "unseen-confidence") {
+    const secrets = pile(v, "safe", seat).count;
+    return {
+      current: secrets,
+      target: 4,
+      label: `${secrets}/4 secrets`,
+      detail: topAge >= 5 ? "Age 5+ top ✓" : `top Age ${topAge}/5`,
+      met: secrets >= 4 && topAge >= 5,
+    };
+  }
+  if (id === "unseen-zen") {
+    const oddTops = tops.filter((card) => card.value % 2 === 1).length;
+    return {
+      current: Math.min(topAge, 6),
+      target: 6,
+      label: `Age ${topAge}/6 top`,
+      detail:
+        oddTops === 0 && tops.length > 0
+          ? "No odd tops ✓"
+          : `${oddTops} odd top${oddTops === 1 ? "" : "s"}`,
+      met: topAge >= 6 && tops.length > 0 && oddTops === 0,
+    };
+  }
+  if (id === "unseen-anonymity") {
+    const stdCount = achievements(v, seat).reduce((n, p) => n + p.count, 0);
+    return {
+      current: Math.min(topAge, 7),
+      target: 7,
+      label: `Age ${topAge}/7 top`,
+      detail:
+        stdCount === 0
+          ? "0 std. achievements ✓"
+          : `${stdCount} std. achievement${stdCount === 1 ? "" : "s"}`,
+      met: topAge >= 7 && stdCount === 0,
+    };
+  }
+  if (id === "unseen-mystery") {
+    const colorCount = colors.filter((color) => board(v, seat, color).count > 0).length;
+    return {
+      current: Math.min(topAge, 9),
+      target: 9,
+      label: `Age ${topAge}/9 top`,
+      detail: colorCount < 5 ? `${colorCount}/4 colors ✓` : "5 colors (need <5)",
+      met: topAge >= 9 && colorCount < 5,
+    };
+  }
+
+  // Remaining expansion specials (e.g. 5th Unseen special, Cities specials): derive only unambiguous
+  // persistent board/zone thresholds from catalog descriptions.
+  const desc = catalog.special?.[id]?.description;
+  if (!desc || SINGLE_TURN_RE.test(desc)) return null;
+  const primary = desc.split(", or claim via")[0] ?? desc;
+
+  // Unseen-style compound rule: "Age N+" top card + "no X" constraint (e.g. no hand / no score / no splay).
+  const ageGateMatch = primary.match(/\b(?:age|value)\s*(\d+)\b/i);
+  if (ageGateMatch && /\bno\b|\bzero\b|\bempty\b/i.test(primary)) {
+    const targetAge = Number(ageGateMatch[1]);
+    if (Number.isInteger(targetAge) && targetAge > 0) {
+      if (/\bhand\b/i.test(primary)) {
+        const handCount = pile(v, "hand", seat).count;
+        return {
+          current: Math.min(topAge, targetAge),
+          target: targetAge,
+          label: `Age ${topAge}/${targetAge} top`,
+          detail: handCount === 0 ? "Empty hand ✓" : `${handCount} in hand`,
+          met: topAge >= targetAge && handCount === 0,
+        };
+      }
+      if (/\bscore\b|\bpoints?\b/i.test(primary)) {
+        const scoreCount = pile(v, "score", seat).count;
+        return {
+          current: Math.min(topAge, targetAge),
+          target: targetAge,
+          label: `Age ${topAge}/${targetAge} top`,
+          detail: scoreCount === 0 ? "0 scored cards ✓" : `${scoreCount} in score pile`,
+          met: topAge >= targetAge && scoreCount === 0,
+        };
+      }
+      if (/\bsplay(?:ed)?\b/i.test(primary)) {
+        const splayed = colors.filter(
+          (color) => (board(v, seat, color).attrs.splay ?? "none") !== "none",
+        ).length;
+        return {
+          current: Math.min(topAge, targetAge),
+          target: targetAge,
+          label: `Age ${topAge}/${targetAge} top`,
+          detail: splayed === 0 ? "No splays ✓" : `${splayed} splayed`,
+          met: topAge >= targetAge && splayed === 0,
+        };
+      }
+    }
+  }
+
+  const forecastMatch = primary.match(
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:or more\s+)?cards?\s+in\s+(?:your\s+)?forecast\b/i,
+  );
+  if (forecastMatch) {
+    const target = parseCountToken(forecastMatch[1]);
+    if (target) {
+      const current = pile(v, "forecast", seat).count;
+      return { current, target, label: `${current}/${target} in Forecast`, met: current >= target };
+    }
+  }
+
+  const safeMatch = primary.match(
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:or more\s+)?(?:cards?|secrets?)\s+in\s+(?:your\s+)?safe\b/i,
+  );
+  if (safeMatch) {
+    const target = parseCountToken(safeMatch[1]);
+    if (target) {
+      const current = pile(v, "safe", seat).count;
+      return { current, target, label: `${current}/${target} in Safe`, met: current >= target };
+    }
+  }
+
+  const bonusPtsMatch = primary.match(
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen)\s+(?:or more\s+)?bonus\s+points?\b/i,
+  );
+  if (bonusPtsMatch) {
+    const target = parseCountToken(bonusPtsMatch[1]);
+    if (target) {
+      const current = bonusPoints(v, seat, catalog);
+      return { current, target, label: `${current}/${target} bonus pts`, met: current >= target };
+    }
+  }
+
+  const bonusCountMatch = primary.match(
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:or more\s+)?(?:visible\s+)?bonuses?\b/i,
+  );
+  if (bonusCountMatch) {
+    const target = parseCountToken(bonusCountMatch[1]);
+    if (target) {
+      const current = visibleSlots(v, seat, catalog).filter((s) => s.icon === "bonus").length;
+      return { current, target, label: `${current}/${target} bonuses`, met: current >= target };
+    }
+  }
+
+  const citiesMatch = primary.match(
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:or more\s+)?(?:top\s+)?cit(?:y|ies)\b/i,
+  );
+  if (citiesMatch) {
+    const target = parseCountToken(citiesMatch[1]);
+    if (target) {
+      const current = tops.filter((card) => card.set === "cities").length;
+      return { current, target, label: `${current}/${target} top cities`, met: current >= target };
+    }
+  }
+
+  const iconMatch = primary.match(
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen)\s+(?:or more\s+)?(?:visible\s+)?(castles?|crowns?|leaves|leaf|bulbs?|factor(?:y|ies)|clocks?|hex(?:es)?|echo(?:es)?|persons?|flags?|fountains?)\b/i,
+  );
+  if (iconMatch) {
+    const target = parseCountToken(iconMatch[1]);
+    const mapped = ICON_WORDS[iconMatch[2].toLowerCase()];
+    if (target && mapped) {
+      const current =
+        mapped.key === "hex"
+          ? visibleSlots(v, seat, catalog).filter((s) => s.icon === "hex").length
+          : (counts[mapped.key] ?? 0);
+      return { current, target, label: `${current}/${target} ${mapped.plural}`, met: current >= target };
+    }
+  }
+
+  return null;
+}
