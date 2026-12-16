@@ -60,6 +60,7 @@ import {
   pile,
   achievements,
   achievementCount,
+  activeStackEchoes,
   cityAchievements,
   figureAchievements,
   heldDecrees,
@@ -1147,6 +1148,8 @@ function Details({
   const showcases = isDisplay
     ? actions.flatMap((a, i) => (a.type === "showcase" ? [{ dogma: a.dogma, index: i }] : []))
     : [];
+  const activeEchoes = stack ? activeStackEchoes(c, stack, splay ?? "none") : [];
+  const activeEchoIds = new Set(activeEchoes.map((e) => e.id));
   const primaryLabel = dogma
     ? owner !== v.viewer
       ? action.parley
@@ -1160,7 +1163,12 @@ function Details({
         : "Meld card";
   return (
     <Modal title={stack ? `${promptName(face.color)} stack` : "Card details"} close={close}>
-      <Face id={current} full exposed={id !== current ? c.visible[splay ?? "none"] : undefined} />
+      <Face
+        id={current}
+        full
+        exposed={id !== current ? c.visible[splay ?? "none"] : undefined}
+        highlightEcho={activeEchoIds.has(current)}
+      />
       {(dogma || showcases.some((a) => a.dogma)) &&
         feature &&
         rivals.map((other) => {
@@ -1182,6 +1190,40 @@ function Details({
             </p>
           );
         })}
+      {stack && current === id && activeEchoes.length > 0 && (
+        <section className="active-echoes" aria-label="Echoes that will activate">
+          <div className="active-echoes-head">
+            <SymbolIcon name="echo" />
+            <strong className="active-echoes-title">
+              {activeEchoes.length === 1
+                ? "1 Echo will activate before dogma"
+                : `${activeEchoes.length} Echoes will activate (bottom to top)`}
+            </strong>
+          </div>
+          <ol className="active-echoes-list">
+            {activeEchoes.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="active-echo-link"
+                  aria-pressed={item.id === current}
+                  onClick={() => focus(item.id)}
+                >
+                  <b className="active-echo-card">
+                    {item.name}
+                    {item.top ? " · Top" : ""}
+                  </b>
+                  {item.effects.map((e) => (
+                    <span className="active-echo-text" key={e.text}>
+                      {e.text}
+                    </span>
+                  ))}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {action && (
         <button className="gold" type="button" disabled={busy} onClick={() => send(index)}>
           {primaryLabel}
@@ -1257,28 +1299,46 @@ function Details({
           </h3>
           {splay && splay !== "none" && (
             <div className="stack-inspector">
-              <Stack ids={stack} splay={splay} />
+              <Stack
+                ids={stack}
+                splay={splay}
+                selectedId={current}
+                activeEchoIds={activeEchoIds}
+                onSelect={focus}
+              />
             </div>
           )}
           <div className="choices">
-            {[...stack].reverse().map((card) => (
-              <button
-                type="button"
-                key={card}
-                data-set={c.cards[card].set}
-                aria-pressed={card === current}
-                onClick={() => focus(card)}
-              >
-                <img alt="" src={`/art/${card}.webp`} />
-                <span className="stack-choice-copy">
-                  <span>
-                    {c.cards[card].name}
-                    {card === id ? " · Top" : ""}
+            {[...stack].reverse().map((card) => {
+              const echoActive = activeEchoIds.has(card);
+              return (
+                <button
+                  type="button"
+                  key={card}
+                  data-set={c.cards[card].set}
+                  data-active-echo={echoActive || undefined}
+                  aria-pressed={card === current}
+                  onClick={() => focus(card)}
+                >
+                  <img alt="" src={`/art/${card}.webp`} />
+                  <span className="stack-choice-copy">
+                    <span>
+                      {c.cards[card].name}
+                      {card === id ? " · Top" : ""}
+                    </span>
+                    <span className="stack-choice-badges">
+                      {echoActive && (
+                        <span className="echo-active-badge" title="Echo effect will activate">
+                          <SymbolIcon name="echo" />
+                          Echo
+                        </span>
+                      )}
+                      <SetBadge set={c.cards[card].set} pill />
+                    </span>
                   </span>
-                  <SetBadge set={c.cards[card].set} pill />
-                </span>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         </>
       )}

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Entry } from "../src/log";
-import type { Catalog, Game, View } from "../src/model";
+import { type Catalog, type Game, type View, activeStackEchoes } from "../src/model";
 import { buildMovePlan, resolveDepartedDestination, splayCalloutLabel } from "../src/motion-plan";
 import {
   formatDocumentTitle,
@@ -300,4 +300,73 @@ test("resolveDepartedDestination maps returned, scored, tucked, transferred, and
     kind: "junk",
     label: "Junked",
   });
+});
+
+test("activeStackEchoes returns only cards with visible echo icons in bottom-to-top order", () => {
+  const catalog = {
+    cards: {
+      E001: {
+        id: "E001",
+        set: "echoes",
+        name: "Bangle",
+        color: "red",
+        value: 1,
+        featured: "castle",
+        slots: [
+          { slot: "topLeft", icon: "castle" },
+          { slot: "bottomLeft", icon: "echo" },
+        ],
+        effects: [{ kind: "echo", text: "Draw a 1." }],
+      },
+      E002: {
+        id: "E002",
+        set: "echoes",
+        name: "Candle",
+        color: "red",
+        value: 1,
+        featured: "bulb",
+        slots: [
+          { slot: "topLeft", icon: "hex" },
+          { slot: "bottomRight", icon: "echo" },
+        ],
+        effects: [{ kind: "echo", text: "Splay red left." }],
+      },
+      B001: {
+        id: "B001",
+        set: "base",
+        name: "Archery",
+        color: "red",
+        value: 1,
+        featured: "castle",
+        slots: [{ slot: "topLeft", icon: "castle" }],
+        effects: [{ kind: "demand", text: "I demand you draw a 1." }],
+      },
+      E003: {
+        id: "E003",
+        set: "echoes",
+        name: "Telescope",
+        color: "red",
+        value: 4,
+        featured: "bulb",
+        slots: [{ slot: "bottomRight", icon: "echo" }],
+        effects: [{ kind: "echo", text: "Draw and foreshadow a 5." }],
+      },
+    },
+    visible: {
+      none: [],
+      right: ["topLeft", "bottomLeft"],
+      left: ["topRight", "bottomRight"],
+      up: ["bottomLeft", "bottomCenter", "bottomRight"],
+    },
+  } as unknown as Catalog;
+
+  const stack = ["E001", "E002", "B001", "E003"];
+  // Unsplayed: only top card (E003) echo is visible.
+  expect(activeStackEchoes(catalog, stack, "none").map((e) => e.id)).toEqual(["E003"]);
+  // Splayed right (exposes bottomLeft): E001 + top E003 (bottom-to-top); E002's bottomRight is covered.
+  expect(activeStackEchoes(catalog, stack, "right").map((e) => e.id)).toEqual(["E001", "E003"]);
+  // Splayed left (exposes bottomRight): E002 + top E003; E001's bottomLeft is covered.
+  expect(activeStackEchoes(catalog, stack, "left").map((e) => e.id)).toEqual(["E002", "E003"]);
+  // Splayed up (exposes all bottom slots): E001 -> E002 -> E003 in bottom-to-top order.
+  expect(activeStackEchoes(catalog, stack, "up").map((e) => e.id)).toEqual(["E001", "E002", "E003"]);
 });

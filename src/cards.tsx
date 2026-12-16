@@ -1,5 +1,5 @@
 import { Building2, Compass, EyeOff, Gem, Search, UserRound, Waves } from "lucide-react";
-import { type CSSProperties, createContext, use, useState } from "react";
+import { type CSSProperties, createContext, use, useEffect, useRef, useState } from "react";
 import {
   type Card,
   type Catalog,
@@ -131,16 +131,138 @@ export function Stack({
   ids,
   splay = "none",
   compact = false,
+  selectedId,
+  activeEchoIds,
+  onSelect,
 }: {
   ids: string[];
   splay?: string;
   compact?: boolean;
+  selectedId?: string;
+  activeEchoIds?: ReadonlySet<string>;
+  onSelect?: (id: string) => void;
 }) {
   const c = useCards();
   const n = ids.length - 1;
   const top = ids[n];
   const spread = n > 0 && splay !== "none" && !compact;
   const direction = spread ? splay : "none";
+  const interactive = Boolean(onSelect && spread);
+  const [peekIndex, setPeekIndex] = useState<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const spreadRef = useRef<HTMLDivElement>(null);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => {
+    const el = spreadRef.current;
+    const reset = () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      setPeekIndex(null);
+    };
+    el?.addEventListener("pointerleave", reset);
+    return () => {
+      el?.removeEventListener("pointerleave", reset);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
+
+  const stackSignature = `${splay}:${ids.join(",")}`;
+  const prevSignature = useRef(stackSignature);
+  if (prevSignature.current !== stackSignature) {
+    prevSignature.current = stackSignature;
+    if (peekIndex !== null) setPeekIndex(null);
+  }
+
+  const schedulePeek = (index: number) => {
+    clearTimer();
+    if (peekIndex === index) return;
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setPeekIndex(index);
+    }, 200);
+  };
+  const clearPeek = () => {
+    clearTimer();
+    setPeekIndex(null);
+  };
+
+  if (interactive && onSelect) {
+    const selectedIndex = selectedId ? ids.indexOf(selectedId) : -1;
+    return (
+      <div
+        ref={spreadRef}
+        className={`spread interactive ${direction}`}
+        style={{ "--layers": n } as CSSProperties}
+      >
+        {ids.map((cardId, i) => {
+          const isTop = i === n;
+          const isSelected = cardId === selectedId;
+          const isGhost = peekIndex !== null && i > peekIndex;
+          const isPeeked = peekIndex === i;
+          const isFront = peekIndex === null && isSelected && selectedIndex >= 0 && selectedIndex < n;
+          const hasActiveEcho = Boolean(activeEchoIds?.has(cardId));
+          const card = c.cards[cardId];
+          return (
+            <button
+              type="button"
+              key={cardId}
+              className={`layer interactive-layer ${isTop ? "top" : "under"} ${card.color}`}
+              style={{ "--level": i } as CSSProperties}
+              data-card={cardId}
+              data-set={card.set ?? "base"}
+              data-ghosted={isGhost || undefined}
+              data-peeked={isPeeked || undefined}
+              data-selected={isSelected || undefined}
+              data-front={isFront || undefined}
+              data-active-echo={hasActiveEcho || undefined}
+              aria-label={`Inspect ${card.name}${isTop ? " (Top)" : ""}${hasActiveEcho ? " · Echo active" : ""}`}
+              aria-pressed={isSelected}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "touch") return;
+                schedulePeek(i);
+              }}
+              onPointerLeave={(e) => {
+                clearTimer();
+                if (peekIndex === i) {
+                  const next =
+                    e.relatedTarget instanceof Element ? e.relatedTarget.closest(".layer") : null;
+                  if (!next) setPeekIndex(null);
+                }
+              }}
+              onClick={() => {
+                clearPeek();
+                onSelect(cardId);
+              }}
+            >
+              <Face
+                id={cardId}
+                compact={compact}
+                highlightEcho={hasActiveEcho}
+                exposed={!isTop && !isPeeked && !isFront ? c.visible[splay] : undefined}
+              />
+              {isTop && n > 0 && (
+                <span className="depth" title={`${ids.length} cards · ${splay}`}>
+                  {arrows[splay] ?? "▤"} {ids.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <span className={`spread ${direction}`} style={{ "--layers": spread ? n : 0 } as CSSProperties}>
       {spread &&
@@ -173,17 +295,23 @@ export function Face({
   lazy = false,
   compact = false,
   exposed,
+  highlightEcho = false,
 }: {
   id: string;
   full?: boolean;
   lazy?: boolean;
   compact?: boolean;
   exposed?: string[];
+  highlightEcho?: boolean;
 }) {
   const card = useCards().cards[id];
   const family = card.set ?? "base";
   return (
-    <span className={`face ${card.color} ${full ? "full" : ""}`} data-set={family}>
+    <span
+      className={`face ${card.color} ${full ? "full" : ""}`}
+      data-set={family}
+      data-echo-highlight={highlightEcho || undefined}
+    >
       <span className="art">
         <img src={`/art/${id}.webp`} loading={lazy ? "lazy" : "eager"} alt="" />
         <b className="age">{card.value}</b>
@@ -199,7 +327,11 @@ export function Face({
             </span>
           )}
           {card.effects.map((effect) => (
-            <span key={effect.text}>
+            <span
+              key={effect.text}
+              className={effect.kind === "echo" && highlightEcho ? "effect-echo-active" : undefined}
+              data-echo-active={effect.kind === "echo" && highlightEcho ? "true" : undefined}
+            >
               {effect.kind === "echo" ? (
                 <SymbolIcon name="echo" />
               ) : effect.kind === "karma" ? (

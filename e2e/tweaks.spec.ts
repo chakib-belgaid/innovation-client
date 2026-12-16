@@ -290,3 +290,88 @@ test("claimed regular achievements use the same player colors and emblems as spe
   await expect(page.locator('.claims button[data-age="6"]')).not.toHaveAttribute("data-player", /.+/);
   await expect(page.locator('.claims button[data-age="6"]')).toContainText("Removed");
 });
+
+test("splayed stack inspector highlights active Echoes, fades covering cards to 15% after 200ms hover, and clicks through to front", async ({
+  page,
+  request,
+}) => {
+  const catalog = await (await request.get("/api/catalog")).json();
+  type CardEntry = {
+    id: string;
+    name: string;
+    set: string;
+    color: string;
+    slots: { slot: string; icon: string | null }[];
+    effects: { kind: string; text: string }[];
+  };
+  const allCards = Object.values(catalog.cards as Record<string, CardEntry>);
+  const echoCard = allCards.find(
+    (c) =>
+      c.effects.some((e) => e.kind === "echo") &&
+      c.slots.some((s) => s.icon === "echo" && (s.slot === "bottomRight" || s.slot === "bottomLeft")),
+  );
+  if (!echoCard) throw new Error("Expected an Echoes card with a bottom echo icon");
+  const echoSlot = echoCard.slots.find((s) => s.icon === "echo")?.slot;
+  const splay = echoSlot === "bottomRight" ? "left" : "right";
+  const sameColor = allCards.filter((c) => c.color === echoCard.color && c.id !== echoCard.id);
+  const middleCard = sameColor[0];
+  const topCard = sameColor[1];
+  if (!middleCard || !topCard) throw new Error("Expected at least two other cards of the same color");
+
+  const game = position();
+  game.extensions = ["echoes"];
+  game.view.piles = game.view.piles.filter(
+    (p) => !(p.zone === "board" && p.seat === "you" && p.key === echoCard.color),
+  );
+  game.view.piles.push({
+    zone: "board",
+    seat: "you",
+    key: echoCard.color,
+    count: 3,
+    cards: [echoCard.id, middleCard.id, topCard.id],
+    attrs: { splay },
+  });
+  game.legalActions = [{ type: "dogma", color: echoCard.color as "blue", card: topCard.id }];
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/#play");
+  await page.locator(`.mine .stack[data-color="${echoCard.color}"]`).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+
+  // 1. Active Echoes section highlights the visible under-card echo when inspecting top card.
+  const activeEchoes = dialog.locator(".active-echoes");
+  await expect(activeEchoes).toBeVisible();
+  await expect(activeEchoes).toContainText(echoCard.name);
+  await expect(dialog.locator(`.choices button[data-active-echo="true"]`)).toContainText(echoCard.name);
+  await expect(
+    dialog.locator(`.stack-inspector .interactive-layer[data-card="${echoCard.id}"]`),
+  ).toHaveAttribute("data-active-echo", "true");
+
+  // 2. Hovering the bottom splayed card's exposed strip keeps covering cards opaque for <200ms,
+  // then turns cards above it to 15% opacity with pointer-events: none after 200ms.
+  const underLayer = dialog.locator(`.stack-inspector .interactive-layer[data-card="${echoCard.id}"]`);
+  const topLayer = dialog.locator(`.stack-inspector .interactive-layer[data-card="${topCard.id}"]`);
+  await underLayer.scrollIntoViewIfNeeded();
+  const underBox = await underLayer.boundingBox();
+  if (!underBox) throw new Error("Expected underLayer bounding box");
+  const exposedX = splay === "left" ? underBox.x + underBox.width - 10 : underBox.x + 10;
+  const exposedY = underBox.y + underBox.height / 2;
+
+  await page.mouse.move(exposedX, exposedY);
+  await expect(topLayer).not.toHaveAttribute("data-ghosted", "true");
+  await page.waitForTimeout(260);
+  await expect(topLayer).toHaveAttribute("data-ghosted", "true");
+  await expect(topLayer).toHaveCSS("opacity", "0.15");
+  await expect(topLayer).toHaveCSS("pointer-events", "none");
+
+  // 3. Moving across into the middle of the under-card (right through transparent covering cards)
+  // and clicking selects it and brings it to front just like clicking the list below.
+  await page.mouse.click(underBox.x + underBox.width / 2, underBox.y + underBox.height / 2);
+  await expect(dialog.locator(".face.full .card-title")).toHaveText(echoCard.name);
+  await expect(underLayer).toHaveAttribute("aria-pressed", "true");
+  await expect(underLayer).toHaveAttribute("data-front", "true");
+  await expect(dialog.locator('.choices button[aria-pressed="true"]')).toContainText(echoCard.name);
+});
