@@ -131,6 +131,52 @@ export function detailSegments(detail: string, c: Catalog): Segment[] {
   return out;
 }
 
+const CARD_SUFFIX_RE = /^(?:['’]s|[.,;:!?)])/;
+
+/**
+ * Peels leading possessive ('s / ’s) or closing punctuation attached immediately after a card name
+ * so the renderer can keep it flush with the card link and prevent orphaned line breaks.
+ */
+export function peelCardSuffix(nextText: string): { suffix: string; rest: string } {
+  const match = nextText.match(CARD_SUFFIX_RE);
+  if (!match) return { suffix: "", rest: nextText };
+  return { suffix: match[0], rest: nextText.slice(match[0].length) };
+}
+
+export type LogFilterCategory = "all" | "dogma" | "achievement";
+
+export type LogFilter = {
+  query?: string;
+  seat?: Seat | "all";
+  category?: LogFilterCategory;
+};
+
+const DOGMA_LOG_RE =
+  /\b(?:activated|dogma|echo|echoes|responded to|shared|demanded|foreseen|showcased|auspice|endorse|parley)\b/i;
+const ACHIEVEMENT_LOG_RE = /\b(?:claimed|achievement|achievements|decree|won|victory|special)\b/i;
+
+/** Filters match history entries by search query, acting seat, and event category. */
+export function filterEntries(entries: readonly Entry[], filter: LogFilter, c?: Catalog): Entry[] {
+  const q = filter.query?.trim().toLowerCase() ?? "";
+  const seat = filter.seat && filter.seat !== "all" ? filter.seat : null;
+  const category = filter.category ?? "all";
+  if (!q && !seat && category === "all") return [...entries];
+  return entries.filter((entry) => {
+    if (seat && entry.seat !== seat) return false;
+    const combined = `${entry.text} ${entry.details.join(" ")}`;
+    if (category === "dogma" && !DOGMA_LOG_RE.test(combined)) return false;
+    if (category === "achievement" && !ACHIEVEMENT_LOG_RE.test(combined)) return false;
+    if (q) {
+      const turnLabel =
+        entry.turn === undefined ? "" : entry.turn === 0 ? "opening" : `turn ${entry.turn}`;
+      const cardName = entry.card && c?.cards[entry.card] ? c.cards[entry.card].name : "";
+      const haystack = `${combined} ${turnLabel} ${cardName}`.toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
 function fallback(text: string, id: number, c: Catalog, g: Game): Entry {
   // Longer names first, so "Mia Rose" is never read as "Mia".
   const seats = [...g.view.seats].sort((a, b) => nameOf(g, b).length - nameOf(g, a).length);

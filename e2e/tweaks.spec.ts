@@ -375,3 +375,262 @@ test("splayed stack inspector highlights active Echoes, fades covering cards to 
   await expect(underLayer).toHaveAttribute("data-front", "true");
   await expect(dialog.locator('.choices button[aria-pressed="true"]')).toContainText(echoCard.name);
 });
+
+test("Game Log collapses via arrow, tracks unread moves, fixes punctuation clusters, previews cards on hover, filters Match History, and responds to L/H shortcuts", async ({
+  page,
+}) => {
+  const game = position();
+  game.extensions = ["echoes"];
+  game.history = [
+    "You activated Hot Air Balloon's foreseen dogma.",
+    "Atlas responded to Writing.",
+    "You melded Writing.",
+    "You claimed Age 1 achievement.",
+  ];
+  // Build a second state with an additional opponent move to verify unread badge when collapsed.
+  const next = structuredClone(game);
+  next.streamSeq += 1;
+  next.history = ["Atlas melded Sailing.", ...game.history];
+  let step = 0;
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: step === 0 ? game : next }));
+  await page.route("**/api/move", (route) => {
+    step = 1;
+    return route.fulfill({ json: next });
+  });
+
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.goto("/#play");
+
+  const layout = page.locator(".match-layout");
+  const playfield = page.locator(".playfield");
+  await expect(playfield).toBeVisible();
+  const expandedBox = await playfield.boundingBox();
+  if (!expandedBox) throw new Error("Expected playfield bounding box");
+  const expandedWidth = expandedBox.width;
+
+  // 1. Clicking a card link punctuation cluster keeps trailing '.' or "'s" attached with nowrap.
+  const writingCluster = page.locator(".journal .log-card-cluster", { hasText: "Writing." }).first();
+  await expect(writingCluster).toBeVisible();
+  await expect(writingCluster).toHaveCSS("white-space", "nowrap");
+
+  // 2. Desktop hovercard preview appears after ~200ms over a log card link without opening a modal,
+  // and dismisses on Escape.
+  const writingLink = page.locator(".journal").getByRole("button", { name: "Read Writing" }).first();
+  await writingLink.hover();
+  const hovercard = page.locator(".log-hovercard");
+  await expect(hovercard).toBeVisible();
+  await expect(hovercard.locator(".face.full .card-title")).toHaveText("Writing");
+  await page.keyboard.press("Escape");
+  await expect(hovercard).toBeHidden();
+
+  // 3. Clicking the arrow collapses the log rail and widens the playfield; clicking title opens Match history.
+  await page.getByRole("button", { name: "Collapse game log" }).click();
+  await expect(layout).toHaveAttribute("data-log-collapsed", "true");
+  const collapsedBox = await playfield.boundingBox();
+  if (!collapsedBox) throw new Error("Expected collapsed playfield bounding box");
+  expect(collapsedBox.width).toBeGreaterThan(expandedWidth + 150);
+
+  // 4. Keyboard shortcut 'L' expands it back, and 'L' again collapses it.
+  await page.keyboard.press("l");
+  await expect(layout).not.toHaveAttribute("data-log-collapsed", "true");
+  await page.keyboard.press("l");
+  await expect(layout).toHaveAttribute("data-log-collapsed", "true");
+
+  // 5. While collapsed, a new move updates the unread badge; expanding clears it.
+  await page.getByRole("button", { name: /^Draw · Age/ }).click();
+  const unreadBadge = page.locator(".journal-expand .journal-unread");
+  await expect(unreadBadge).toBeVisible();
+  await expect(unreadBadge).toHaveText("1");
+  await page.getByRole("button", { name: /^Expand game log/ }).click();
+  await expect(layout).not.toHaveAttribute("data-log-collapsed", "true");
+  await expect(unreadBadge).toHaveCount(0);
+
+  // 6. Clicking "Game log" title opens Match History modal with search & filters (and H toggles it).
+  await page.getByRole("button", { name: "Open full game log" }).click();
+  const historyDialog = page.getByRole("dialog", { name: "Match history" });
+  await expect(historyDialog).toBeVisible();
+
+  await historyDialog.getByRole("button", { name: "Achievements" }).click();
+  await expect(historyDialog.locator(".entries li")).toHaveCount(1);
+  await expect(historyDialog.locator(".entries")).toContainText("claimed Age 1");
+
+  await historyDialog.getByRole("button", { name: "All moves" }).click();
+  await historyDialog.getByRole("button", { name: "Atlas" }).click();
+  await expect(historyDialog.locator(".entries li")).toHaveCount(1);
+  await expect(historyDialog.locator(".entries")).toContainText("Atlas responded to Writing.");
+
+  await historyDialog.getByRole("button", { name: "All players" }).click();
+  const search = historyDialog.getByRole("searchbox", { name: "Search match history" });
+  await search.fill("Sailing");
+  await expect(historyDialog.locator(".entries li")).toHaveCount(1);
+  await expect(historyDialog.locator(".entries")).toContainText("Sailing");
+
+  // Typing 'h' inside search input must NOT close the modal.
+  await search.press("h");
+  await expect(historyDialog).toBeVisible();
+  await historyDialog.getByRole("button", { name: "Reset filters" }).click();
+  await search.blur();
+  await page.keyboard.press("h");
+  await expect(historyDialog).toBeHidden();
+});
+
+test("hovering a board stack shows a quick dogma-share and Echo preview tooltip", async ({
+  page,
+  request,
+}) => {
+  const catalog = await (await request.get("/api/catalog")).json();
+  type CardEntry = {
+    id: string;
+    name: string;
+    color: string;
+    featured: string | null;
+    slots: { slot: string; icon: string | null }[];
+    effects: { kind: string; text: string }[];
+  };
+  const allCards = Object.values(catalog.cards as Record<string, CardEntry>);
+  const echoCard = allCards.find(
+    (c) =>
+      c.effects.some((e) => e.kind === "echo") &&
+      c.slots.some((s) => s.icon === "echo" && s.slot === "bottomRight"),
+  );
+  if (!echoCard) throw new Error("Expected Echoes card with bottomRight echo icon");
+  const topCard = allCards.find(
+    (c) =>
+      c.color === echoCard.color && c.id !== echoCard.id && Boolean(c.featured) && c.effects.length > 0,
+  );
+  if (!topCard) throw new Error("Expected dogma card of same color");
+
+  const game = position();
+  game.extensions = ["echoes"];
+  game.view.piles = game.view.piles.filter(
+    (p) => !(p.zone === "board" && p.seat === "you" && p.key === echoCard.color),
+  );
+  game.view.piles.push({
+    zone: "board",
+    seat: "you",
+    key: echoCard.color,
+    count: 2,
+    cards: [echoCard.id, topCard.id],
+    attrs: { splay: "left" },
+  });
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/#play");
+
+  const stackBtn = page.locator(`.mine .stack[data-color="${echoCard.color}"]`);
+  await stackBtn.hover();
+  const tooltip = page.locator(".mine .dogma-tooltip");
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText(topCard.name);
+  await expect(tooltip).toContainText("+1 Echo");
+  await expect(tooltip).toContainText("Atlas");
+
+  // Pressing Escape dismisses the tooltip without leaving focus trapped.
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+});
+
+test("Achievements modal shows live progress for Base and expansion special achievements and hides it once claimed", async ({
+  page,
+  request,
+}) => {
+  const catalog = await (await request.get("/api/catalog")).json();
+  type CardEntry = {
+    id: string;
+    color: string;
+    value: number;
+    slots: { slot: string; icon: string | null }[];
+    effects: { kind: string; text: string }[];
+  };
+  const allCards = Object.values(catalog.cards as Record<string, CardEntry>);
+  const blueCards = allCards.filter((c) => c.color === "blue");
+  const redCards = allCards.filter((c) => c.color === "red");
+  const clockCard =
+    allCards.find((c) => c.slots.filter((s) => s.icon === "clock").length >= 2) ?? blueCards[0];
+  if (!clockCard || !redCards[0]) throw new Error("Expected cards in catalog");
+
+  const game = position();
+  game.extensions = ["echoes", "unseen"];
+  game.view.store.specials = { you: ["monument"], bot: [] };
+  game.view.store.specialPool = [
+    "world",
+    "empire",
+    "wonder",
+    "universe",
+    ...Object.keys(catalog.special ?? {}).filter((id) => id !== "monument"),
+  ];
+  // Reset viewer board stacks so splay count is deterministic.
+  game.view.piles = game.view.piles.filter((p) => !(p.zone === "board" && p.seat === "you"));
+  game.view.piles.push(
+    {
+      zone: "board",
+      seat: "you",
+      key: "blue",
+      count: 2,
+      cards: [blueCards[0].id, clockCard.id],
+      attrs: { splay: "right" },
+    },
+    {
+      zone: "board",
+      seat: "you",
+      key: "red",
+      count: 1,
+      cards: [redCards[0].id],
+      attrs: { splay: "none" },
+    },
+    {
+      zone: "forecast",
+      seat: "you",
+      count: 2,
+      cards: [blueCards[0].id, redCards[0].id],
+      attrs: {},
+    },
+    {
+      zone: "safe",
+      seat: "you",
+      count: 3,
+      backs: [
+        { age: 1, set: "unseen" },
+        { age: 2, set: "unseen" },
+        { age: 3, set: "base" },
+      ],
+      attrs: {},
+    },
+  );
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/#play");
+
+  await page.getByRole("button", { name: "Achievements", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Achievements" });
+  await expect(dialog).toBeVisible();
+
+  const world = dialog.locator('.special[data-special="world"]');
+  await expect(world.locator(".special-progress-value")).toContainText("/12 clocks");
+  await expect(world.getByRole("progressbar", { name: "World progress" })).toBeVisible();
+
+  const wonder = dialog.locator('.special[data-special="wonder"]');
+  await expect(wonder.locator(".special-progress-value")).toHaveText("1/5 colors splayed");
+
+  const empire = dialog.locator('.special[data-special="empire"]');
+  await expect(empire.locator(".special-progress-value")).toContainText("/6 icons ≥3");
+
+  // Expansion specials in catalog also render live progress (if present in catalog).
+  if (catalog.special?.["echoes-destiny"]) {
+    await expect(
+      dialog.locator('.special[data-special="echoes-destiny"] .special-progress-value'),
+    ).toHaveText("2/5 in Forecast");
+  }
+  if (catalog.special?.["unseen-confidence"]) {
+    await expect(
+      dialog.locator('.special[data-special="unseen-confidence"] .special-progress-value'),
+    ).toHaveText("3/4 secrets");
+  }
+
+  // Claimed special achievement keeps its player badge without a progress bar.
+  const monument = dialog.locator('.special[data-special="monument"]');
+  await expect(monument.locator(".special-progress")).toHaveCount(0);
+});
