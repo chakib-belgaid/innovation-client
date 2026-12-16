@@ -22,7 +22,8 @@
   gap: 13px;
 }
 .special-list .special[data-player],
-.decree-list .decree[data-player] {
+.decree-list .decree[data-player],
+.claims button[data-player] {
   border-radius: 9px;
   border-color: color-mix(in srgb, var(--player) 52%, transparent);
   background-color: color-mix(in srgb, var(--player) 19%, #101422);
@@ -32,6 +33,41 @@
     transparent 80%
   );
   box-shadow: inset 4px 0 var(--player);
+}
+.claims button[data-player] {
+  border-radius: 7px;
+  padding-left: 8px;
+}
+.claims button[data-player]:disabled {
+  opacity: 1;
+}
+.claim-owners {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.claim-owner {
+  color: var(--player, #c2c2d0);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font:
+    700 11px / 1.2 Jakarta,
+    sans-serif;
+  max-width: 100%;
+}
+.claim-owner span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.claim-owner svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
 }
 .special-list .special img {
   flex: none;

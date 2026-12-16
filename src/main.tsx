@@ -309,9 +309,12 @@ function App() {
     if (!game || game.spectator || !table || busy || error || screen || !botTurn(game)) return;
     if (watching && paused) return;
     const quick = (watching && fast) || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = setTimeout(() => void send(-1), quick ? 60 : 740);
+    const last = entries[0];
+    const detailed = Boolean(last && (last.details.length > 0 || last.text.includes(" activated ")));
+    const delay = quick ? 60 : detailed ? 1350 : 740;
+    const timer = setTimeout(() => void send(-1), delay);
     return () => clearTimeout(timer);
-  }, [game, busy, table, error, screen, send, watching, paused, fast]);
+  }, [game, busy, table, error, screen, send, watching, paused, fast, entries]);
   async function watchBack() {
     if (!game || !catalog || busy) return;
     working(true);

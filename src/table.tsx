@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Face, SetBadge, Stack, SymbolIcon, useCards } from "./cards";
+import { CardBack, Face, SetBadge, Stack, SymbolIcon, useCards } from "./cards";
 import {
   type Action,
   type Color,
@@ -76,6 +76,7 @@ import { Invites, WatchLink } from "./invite";
 import type { Entry } from "./log";
 import { Modal, Tools } from "./ui";
 import { Particles, ThemeToggle } from "./theme";
+import { TurnAlertToggle, TurnToast, useTurnNotifications } from "./notify-ui";
 
 type Send = (index: number, selected?: string[]) => void;
 type TableProps = {
@@ -184,10 +185,10 @@ type Panel =
   | Inspect
   | { kind: "museum"; seat: Seat }
   | { kind: "hand"; seat: Seat }
+  | { kind: "score"; seat: Seat }
   | "history"
   | "achievements"
   | "decrees"
-  | "score"
   | "forecast"
   | "invites"
   | "watch"
@@ -279,29 +280,45 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
           );
           const yours = pile(v, "achievements", v.viewer, String(age)).count;
           const available = pile(v, "achievementPool", undefined, String(age)).count;
-          const label = v.seats
-            .flatMap((seat) => {
-              const count = pile(v, "achievements", seat, String(age)).count;
-              return count ? [`${nameOf(game, seat)} ×${count}`] : [];
-            })
-            .join(" · ");
+          const owners = v.seats.flatMap((seat) => {
+            const count = pile(v, "achievements", seat, String(age)).count;
+            return count ? [{ seat, count }] : [];
+          });
+          const soleOwner = available === 0 && owners.length === 1 ? owners[0].seat : undefined;
+          const renderOwners = () => (
+            <span className="claim-owners">
+              {owners.map(({ seat, count }) => (
+                <span className="claim-owner" data-player={seat} key={seat}>
+                  <Emblem seat={seat} />
+                  <span>
+                    {nameOf(game, seat)}
+                    {count > 1 ? ` ×${count}` : ""}
+                  </span>
+                </span>
+              ))}
+            </span>
+          );
           return (
             <button
               type="button"
               className={index >= 0 ? "can-claim" : ""}
+              data-age={age}
+              data-player={index < 0 ? soleOwner : undefined}
               disabled={busy || index < 0}
               key={age}
               onClick={() => send(index)}
             >
               <b>Age {age}</b>
-              <small>
-                {index >= 0
-                  ? "Claim"
-                  : available
-                    ? `${age * 5 * (yours + 1)} points`
-                    : label || "Removed"}
-              </small>
-              {available > 0 && label && <small>{label}</small>}
+              {index >= 0 ? (
+                <small>Claim</small>
+              ) : available > 0 ? (
+                <small>{age * 5 * (yours + 1)} points</small>
+              ) : owners.length > 0 ? (
+                renderOwners()
+              ) : (
+                <small>Removed</small>
+              )}
+              {available > 0 && owners.length > 0 && renderOwners()}
             </button>
           );
         })}
@@ -666,6 +683,23 @@ function Choice({
     </Modal>
   );
 }
+function sortedScoreBacks(scorePile: ReturnType<typeof pile>) {
+  const raw = [
+    ...(scorePile.backs ?? []),
+    ...Array.from({ length: Math.max(0, scorePile.count - (scorePile.backs?.length ?? 0)) }, () => ({
+      age: undefined as number | undefined,
+      set: "base" as const,
+    })),
+  ].sort((a, b) => (a.age ?? 99) - (b.age ?? 99) || a.set.localeCompare(b.set));
+  const counts = new Map<string, number>();
+  return raw.map((back) => {
+    const base = `${back.set}-${back.age ?? "x"}`;
+    const n = (counts.get(base) ?? 0) + 1;
+    counts.set(base, n);
+    return { ...back, key: `${base}-${n}` };
+  });
+}
+
 function Player({
   v,
   enabled,
@@ -776,7 +810,7 @@ function Player({
             <button
               type="button"
               data-stat="score"
-              onClick={() => show("score")}
+              onClick={() => show({ kind: "score", seat })}
               aria-label={`Score: ${points ?? 0}`}
             >
               <span className="score-badge" aria-hidden="true">
@@ -785,8 +819,11 @@ function Player({
               <b>{points ?? 0}</b> <span>points</span>
             </button>
           ) : points !== null ? (
-            <span
+            <button
+              type="button"
               data-stat="score"
+              onClick={() => show({ kind: "score", seat })}
+              aria-label={`${name}’s score pile: ${points} points (${score.count} face-down card${score.count === 1 ? "" : "s"})`}
               title={(() => {
                 const karma = points - ((pilePts ?? 0) + bonus);
                 const parts = [
@@ -794,21 +831,24 @@ function Player({
                 ];
                 if (bonus > 0) parts.push(`+${bonus} visible bonus`);
                 if (karma !== 0) parts.push(`${karma > 0 ? `+${karma}` : `−${-karma}`} karma`);
-                return `${name}’s score: ${points} points (${parts.join(" ")})`;
+                return `${name}’s score: ${points} points (${parts.join(" ")}) · Click to inspect face-down cards`;
               })()}
             >
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
               </span>
               <b>{points}</b> <span>points</span>
-            </span>
+            </button>
           ) : (
-            <span
+            <button
+              type="button"
               data-stat="score"
+              onClick={() => show({ kind: "score", seat })}
+              aria-label={`${name}’s score pile: ${score.count} face-down card${score.count === 1 ? "" : "s"}`}
               title={
                 bonus > 0
-                  ? `${name}’s score pile is hidden (${score.count} scored card${score.count === 1 ? "" : "s"}) plus ${bonus} visible bonus point${bonus === 1 ? "" : "s"}`
-                  : `${name}’s score pile is hidden`
+                  ? `${name}’s score pile (${score.count} face-down card${score.count === 1 ? "" : "s"}) plus ${bonus} visible bonus point${bonus === 1 ? "" : "s"} · Click to inspect`
+                  : `${name}’s score pile (${score.count} face-down card${score.count === 1 ? "" : "s"}) · Click to inspect`
               }
             >
               <span className="score-badge" aria-hidden="true">
@@ -816,7 +856,7 @@ function Player({
               </span>
               <b>{score.count}</b> <span>scored</span>
               {bonus > 0 && <b className="score-bonus">+{bonus}</b>}
-            </span>
+            </button>
           )}
           <button
             type="button"
@@ -829,63 +869,86 @@ function Player({
           </button>
         </div>
       </div>
-      {(enabled?.some((set) => set !== "cities") || revealedHand.length > 0) && (
-        <div className="extensions-row">
-          {enabled?.includes("unseen") &&
-            (mine ? (
-              <button type="button" onClick={() => show("achievements")}>
-                <Vault />
-                Safe · {safe.count}
+      {(() => {
+        const faceDownScore = !score.cards && score.count > 0;
+        const sortedBacks = faceDownScore ? sortedScoreBacks(score) : [];
+        const showExtensions =
+          enabled?.some((set) => set !== "cities") || revealedHand.length > 0 || faceDownScore;
+        if (!showExtensions) return null;
+        return (
+          <div className="extensions-row">
+            {faceDownScore && (
+              <button
+                type="button"
+                className="opponent-score-backs"
+                onClick={() => show({ kind: "score", seat })}
+                aria-label={`Inspect ${name}’s ${score.count} face-down scored card${score.count === 1 ? "" : "s"}`}
+                title={`Click to view ${name}’s score pile (${score.count} face-down)`}
+              >
+                <span className="score-backs-label">Score</span>
+                <span className="score-backs-strip">
+                  {sortedBacks.map((back) => (
+                    <CardBack key={back.key} age={back.age} set={back.set} mini />
+                  ))}
+                </span>
               </button>
-            ) : (
-              <span>
-                <Vault />
-                Safe · {safe.count}
-              </span>
-            ))}
-          {enabled?.includes("echoes") &&
-            (mine ? (
-              <button type="button" onClick={() => show("forecast")}>
-                <Telescope />
-                Forecast · {forecast.count}
-              </button>
-            ) : (
-              <span>
-                <Telescope />
-                Forecast · {forecast.count}
-              </span>
-            ))}
-          {enabled?.includes("artifacts") && (
-            <>
-              {display && (
-                <button
-                  type="button"
-                  onClick={() => show({ kind: "inspect", id: display, owner: seat })}
-                >
-                  <Gem />
-                  Display · {c.cards[display].name}
+            )}
+            {enabled?.includes("unseen") &&
+              (mine ? (
+                <button type="button" onClick={() => show("achievements")}>
+                  <Vault />
+                  Safe · {safe.count}
                 </button>
-              )}
-              <button type="button" onClick={() => show({ kind: "museum", seat })}>
-                <Landmark />
-                Museum · {museum.count}
+              ) : (
+                <span>
+                  <Vault />
+                  Safe · {safe.count}
+                </span>
+              ))}
+            {enabled?.includes("echoes") &&
+              (mine ? (
+                <button type="button" onClick={() => show("forecast")}>
+                  <Telescope />
+                  Forecast · {forecast.count}
+                </button>
+              ) : (
+                <span>
+                  <Telescope />
+                  Forecast · {forecast.count}
+                </span>
+              ))}
+            {enabled?.includes("artifacts") && (
+              <>
+                {display && (
+                  <button
+                    type="button"
+                    onClick={() => show({ kind: "inspect", id: display, owner: seat })}
+                  >
+                    <Gem />
+                    Display · {c.cards[display].name}
+                  </button>
+                )}
+                <button type="button" onClick={() => show({ kind: "museum", seat })}>
+                  <Landmark />
+                  Museum · {museum.count}
+                </button>
+              </>
+            )}
+            {enabled?.includes("figures") && (
+              <button type="button" onClick={() => show("decrees")}>
+                <Scale />
+                Decrees · {decrees}
               </button>
-            </>
-          )}
-          {enabled?.includes("figures") && (
-            <button type="button" onClick={() => show("decrees")}>
-              <Scale />
-              Decrees · {decrees}
-            </button>
-          )}
-          {revealedHand.length > 0 && (
-            <button type="button" onClick={() => show({ kind: "hand", seat })}>
-              <Eye />
-              {allHands ? "Hand" : "Shared hand"} · {revealedHand.length}
-            </button>
-          )}
-        </div>
-      )}
+            )}
+            {revealedHand.length > 0 && (
+              <button type="button" onClick={() => show({ kind: "hand", seat })}>
+                <Eye />
+                {allHands ? "Hand" : "Shared hand"} · {revealedHand.length}
+              </button>
+            )}
+          </div>
+        );
+      })()}
       <div
         className="stacks-wrap"
         data-more-start={more.start || undefined}
@@ -1228,9 +1291,11 @@ export function Table({
   const canClaim = actions.some((a) => a.type === "achieve");
   const canDecree = actions.some((a) => a.type === "decree");
   const q = actions[0]?.type === "answer" ? actions[0].choice : null;
+  const turnAlerts = useTurnNotifications(game, entries, Boolean(replay));
   const submit: Send = (index, selected) => {
     show(null);
     inspectLogCard(null);
+    turnAlerts.dismissToast();
     send(index, selected);
   };
   const close = () => show(null);
@@ -1313,6 +1378,13 @@ export function Table({
               <UserPlus />
             </button>
           )}
+          {!spectator && !replay && !autopilot && (
+            <TurnAlertToggle
+              alertsOn={turnAlerts.alertsOn}
+              permission={turnAlerts.permission}
+              onToggle={() => void turnAlerts.toggleAlerts()}
+            />
+          )}
           <button
             className="circle"
             type="button"
@@ -1344,6 +1416,11 @@ export function Table({
           <Tools />
         </div>
       </header>
+      <TurnToast
+        toast={turnAlerts.toast}
+        liveAnnouncement={turnAlerts.liveAnnouncement}
+        dismiss={turnAlerts.dismissToast}
+      />
       {setup ? (
         <section className="opening">
           <div className="edition">
@@ -1588,31 +1665,73 @@ export function Table({
           )}
         </Modal>
       )}
-      {panel === "score" && (
-        <Modal title={`${own} score pile`} close={close}>
-          <p>
-            {achievementCount(v, v.viewer, c)} achievements · {achievements(v, v.viewer).length} standard
-            ages
-          </p>
-          {game.extensions?.some((id) => id === "echoes" || id === "cities" || id === "figures") && (
-            <p>
-              {yourPoints(v, c)} total points including {bonusPoints(v, v.viewer, c)} from visible
-              bonuses.
-            </p>
-          )}
-          {pile(v, "score", v.viewer).count ? (
-            <div className="gallery">
-              {pile(v, "score", v.viewer).cards?.map((id) => (
-                <button key={id} type="button" onClick={() => show({ kind: "inspect", id })}>
-                  <Face id={id} />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p>You haven’t scored any cards yet.</p>
-          )}
-        </Modal>
-      )}
+      {typeof panel === "object" &&
+        panel?.kind === "score" &&
+        (() => {
+          const seat = panel.seat;
+          const isOwn = seat === v.viewer && !spectator;
+          const scorePile = pile(v, "score", seat);
+          const pts = scorePoints(v, seat, c);
+          const pilePts = scorePilePoints(v, seat, c);
+          const bonus = bonusPoints(v, seat, c);
+          const hasFaces = Boolean(scorePile.cards?.length) && isOwn;
+          const sortedBacks = !hasFaces ? sortedScoreBacks(scorePile) : [];
+          const hasBacksMetadata = Boolean(scorePile.backs?.length);
+          const title = isOwn ? `${own} score pile` : `${name(seat)}’s score pile`;
+          return (
+            <Modal title={title} close={close}>
+              <p>
+                {achievementCount(v, seat, c)} achievements · {achievements(v, seat).length} standard
+                ages
+              </p>
+              {isOwn ? (
+                game.extensions?.some(
+                  (id) => id === "echoes" || id === "cities" || id === "figures",
+                ) && (
+                  <p>
+                    {yourPoints(v, c)} total points including {bonus} from visible bonuses.
+                  </p>
+                )
+              ) : (
+                <p>
+                  {pts !== null
+                    ? `${pts} total points (${pilePts ?? 0} from ${scorePile.count} face-down card${scorePile.count === 1 ? "" : "s"}${bonus > 0 ? ` + ${bonus} from visible bonuses` : ""}).`
+                    : `${scorePile.count} face-down card${scorePile.count === 1 ? "" : "s"} in score pile${bonus > 0 ? ` + ${bonus} from visible bonuses` : ""}.`}
+                </p>
+              )}
+              {scorePile.count ? (
+                hasFaces ? (
+                  <div className="gallery">
+                    {scorePile.cards?.map((id) => (
+                      <button key={id} type="button" onClick={() => show({ kind: "inspect", id })}>
+                        <Face id={id} />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <>
+                    <p className="score-backs-note">
+                      {hasBacksMetadata
+                        ? "Cards are face down — only their ages and sets are public."
+                        : "Cards are face down."}
+                    </p>
+                    <div className="gallery score-backs-gallery">
+                      {sortedBacks.map((back) => (
+                        <CardBack key={back.key} age={back.age} set={back.set} />
+                      ))}
+                    </div>
+                  </>
+                )
+              ) : (
+                <p>
+                  {isOwn
+                    ? "You haven’t scored any cards yet."
+                    : `${name(seat)} hasn’t scored any cards yet.`}
+                </p>
+              )}
+            </Modal>
+          );
+        })()}
       {typeof panel === "object" && panel?.kind === "museum" && (
         <Modal
           title={panel.seat === v.viewer && !spectator ? "Your Museum" : `${name(panel.seat)}’s Museum`}
