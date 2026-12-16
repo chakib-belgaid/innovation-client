@@ -277,6 +277,31 @@ export function exposedSlots(catalog: Catalog, id: string, splay: string, top: b
   return top ? slots : slots.filter(({ slot }) => catalog.visible?.[splay]?.includes(slot));
 }
 
+export type ActiveStackEcho = {
+  id: string;
+  name: string;
+  top: boolean;
+  effects: Card["effects"];
+};
+
+/** Cards in a stack (bottom to top) with a visible Echo symbol that will execute before dogma. */
+export function activeStackEchoes(
+  catalog: Catalog,
+  stack: readonly string[],
+  splay = "none",
+): ActiveStackEcho[] {
+  return stack.flatMap((id, i) => {
+    const card = catalog.cards?.[id];
+    if (!card) return [];
+    const effects = card.effects.filter((e) => e.kind === "echo");
+    if (!effects.length) return [];
+    const top = i === stack.length - 1;
+    const visible = exposedSlots(catalog, id, splay, top);
+    if (!visible.some((slot) => slot.icon === "echo")) return [];
+    return [{ id, name: card.name, top, effects }];
+  });
+}
+
 function visibleSlots(v: View, seat: Seat, catalog: Catalog) {
   return colors.flatMap((color) => {
     const p = board(v, seat, color);
