@@ -157,44 +157,89 @@ test("self-executed dogma animates departing card, arriving draw, callout, and d
 });
 
 for (const width of [1440, 390]) {
-  test(`opponent face-down score pile renders inline backs and inspect modal at ${width}px`, async ({
+  test(`opponent face-down hand, score pile, and Forecast render inline backs and modals at ${width}px`, async ({
     page,
   }) => {
     const game = position();
     game.extensions = ["echoes"];
-    game.view.piles = game.view.piles.filter((p) => !(p.zone === "score" && p.seat === "bot"));
-    game.view.piles.push({
-      zone: "score",
-      seat: "bot",
-      count: 3,
-      backs: [
-        { age: 5, set: "echoes" },
-        { age: 1, set: "base" },
-        { age: 3, set: "base" },
-      ],
-      attrs: {},
-    });
+    game.view.piles = game.view.piles.filter(
+      (p) =>
+        !(p.zone === "score" && p.seat === "bot") &&
+        !(p.zone === "hand" && p.seat === "bot") &&
+        !(p.zone === "forecast" && p.seat === "bot"),
+    );
+    game.view.piles.push(
+      {
+        zone: "hand",
+        seat: "bot",
+        count: 2,
+        backs: [
+          { age: 4, set: "echoes" },
+          { age: 2, set: "base" },
+        ],
+        attrs: {},
+      },
+      {
+        zone: "score",
+        seat: "bot",
+        count: 3,
+        backs: [
+          { age: 5, set: "echoes" },
+          { age: 1, set: "base" },
+          { age: 3, set: "base" },
+        ],
+        attrs: {},
+      },
+      {
+        zone: "forecast",
+        seat: "bot",
+        count: 2,
+        backs: [
+          { age: 6, set: "base" },
+          { age: 3, set: "echoes" },
+        ],
+        attrs: {},
+      },
+    );
 
     await page.route("**/api/game", (route) => route.fulfill({ json: game }));
     await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
     await page.goto("/#play");
     await page.evaluate(() => document.fonts.ready);
 
-    // Inline strip shows sorted face-down mini card backs (1, 3, 5).
-    const strip = page.locator(".opponent .opponent-score-backs");
-    await expect(strip).toBeVisible();
-    await expect(strip.locator(".card-back-mini .card-back-age")).toHaveText(["1", "3", "5"]);
+    // Inline strips show sorted face-down mini card backs for hand, score, and Forecast.
+    const handStrip = page.locator(".opponent .opponent-hand-backs");
+    const scoreStrip = page.locator(".opponent .opponent-score-backs");
+    const forecastStrip = page.locator(".opponent .opponent-forecast-backs");
+    await expect(handStrip.locator(".card-back-mini .card-back-age")).toHaveText(["2", "4"]);
+    await expect(scoreStrip.locator(".card-back-mini .card-back-age")).toHaveText(["1", "3", "5"]);
+    await expect(forecastStrip.locator(".card-back-mini .card-back-age")).toHaveText(["3", "6"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
-    // Clicking the strip opens Atlas's face-down score pile modal.
-    await strip.click();
-    const dialog = page.getByRole("dialog", { name: "Atlas’s score pile" });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator(".card-back-face .card-back-age")).toHaveText(["1", "3", "5"]);
-    await expect(dialog.locator(".card-back-face")).toHaveCount(3);
-    await expect(dialog).toContainText("9 total points");
-    await dialog.getByRole("button", { name: "Close" }).click();
-    await expect(dialog).toBeHidden();
+    // Clicking the hand strip opens Atlas's face-down hand modal.
+    await handStrip.click();
+    const handDialog = page.getByRole("dialog", { name: "Atlas’s hand" });
+    await expect(handDialog).toBeVisible();
+    await expect(handDialog.locator(".card-back-face .card-back-age")).toHaveText(["2", "4"]);
+    await handDialog.getByRole("button", { name: "Close" }).click();
+    await expect(handDialog).toBeHidden();
+
+    // Clicking the score strip opens Atlas's face-down score pile modal.
+    await scoreStrip.click();
+    const scoreDialog = page.getByRole("dialog", { name: "Atlas’s score pile" });
+    await expect(scoreDialog).toBeVisible();
+    await expect(scoreDialog.locator(".card-back-face .card-back-age")).toHaveText(["1", "3", "5"]);
+    await expect(scoreDialog).toContainText("9 total points");
+    await scoreDialog.getByRole("button", { name: "Close" }).click();
+    await expect(scoreDialog).toBeHidden();
+
+    // Clicking the Forecast strip opens Atlas's face-down Forecast modal.
+    await forecastStrip.click();
+    const forecastDialog = page.getByRole("dialog", { name: "Atlas’s Forecast" });
+    await expect(forecastDialog).toBeVisible();
+    await expect(forecastDialog.locator(".card-back-face .card-back-age")).toHaveText(["3", "6"]);
+    await forecastDialog.getByRole("button", { name: "Close" }).click();
+    await expect(forecastDialog).toBeHidden();
   });
 }
 

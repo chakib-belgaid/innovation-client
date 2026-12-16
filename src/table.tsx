@@ -186,10 +186,10 @@ type Panel =
   | { kind: "museum"; seat: Seat }
   | { kind: "hand"; seat: Seat }
   | { kind: "score"; seat: Seat }
+  | { kind: "forecast"; seat: Seat }
   | "history"
   | "achievements"
   | "decrees"
-  | "forecast"
   | "invites"
   | "watch"
   | null;
@@ -683,10 +683,10 @@ function Choice({
     </Modal>
   );
 }
-function sortedScoreBacks(scorePile: ReturnType<typeof pile>) {
+function sortedCardBacks(targetPile: ReturnType<typeof pile>) {
   const raw = [
-    ...(scorePile.backs ?? []),
-    ...Array.from({ length: Math.max(0, scorePile.count - (scorePile.backs?.length ?? 0)) }, () => ({
+    ...(targetPile.backs ?? []),
+    ...Array.from({ length: Math.max(0, targetPile.count - (targetPile.backs?.length ?? 0)) }, () => ({
       age: undefined as number | undefined,
       set: "base" as const,
     })),
@@ -698,6 +698,25 @@ function sortedScoreBacks(scorePile: ReturnType<typeof pile>) {
     counts.set(base, n);
     return { ...back, key: `${base}-${n}` };
   });
+}
+
+function FaceDownPileGallery({ targetPile }: { targetPile: ReturnType<typeof pile> }) {
+  const sortedBacks = sortedCardBacks(targetPile);
+  const hasBacksMetadata = Boolean(targetPile.backs?.length);
+  return (
+    <>
+      <p className="score-backs-note">
+        {hasBacksMetadata
+          ? "Cards are face down — only their ages and sets are public."
+          : "Cards are face down."}
+      </p>
+      <div className="gallery score-backs-gallery">
+        {sortedBacks.map((back) => (
+          <CardBack key={back.key} age={back.age} set={back.set} />
+        ))}
+      </div>
+    </>
+  );
 }
 
 function Player({
@@ -802,10 +821,27 @@ function Player({
           ))}
         </div>
         <div className="stats">
-          <span data-stat="hand" title="Hand size">
-            <Layers aria-hidden="true" />
-            {pile(v, "hand", seat).count}
-          </span>
+          {(() => {
+            const handPile = pile(v, "hand", seat);
+            const canOpenHand = !mine || (!handPile.cards?.length && handPile.count > 0);
+            return canOpenHand ? (
+              <button
+                type="button"
+                data-stat="hand"
+                onClick={() => show({ kind: "hand", seat })}
+                aria-label={`${name}’s hand: ${handPile.count} card${handPile.count === 1 ? "" : "s"}`}
+                title={`${name}’s hand (${handPile.count} card${handPile.count === 1 ? "" : "s"}) · Click to inspect`}
+              >
+                <Layers aria-hidden="true" />
+                {handPile.count}
+              </button>
+            ) : (
+              <span data-stat="hand" title="Hand size">
+                <Layers aria-hidden="true" />
+                {handPile.count}
+              </span>
+            );
+          })()}
           {mine ? (
             <button
               type="button"
@@ -870,24 +906,51 @@ function Player({
         </div>
       </div>
       {(() => {
-        const faceDownScore = !score.cards && score.count > 0;
-        const sortedBacks = faceDownScore ? sortedScoreBacks(score) : [];
+        const handPile = pile(v, "hand", seat);
+        const faceDownHand = !handPile.cards?.length && handPile.count > 0;
+        const faceDownScore = !score.cards?.length && score.count > 0;
+        const faceDownForecast =
+          Boolean(enabled?.includes("echoes")) && !forecast.cards?.length && forecast.count > 0;
+        const handBacks = faceDownHand ? sortedCardBacks(handPile) : [];
+        const scoreBacks = faceDownScore ? sortedCardBacks(score) : [];
+        const forecastBacks = faceDownForecast ? sortedCardBacks(forecast) : [];
         const showExtensions =
-          enabled?.some((set) => set !== "cities") || revealedHand.length > 0 || faceDownScore;
+          enabled?.some((set) => set !== "cities") ||
+          revealedHand.length > 0 ||
+          faceDownHand ||
+          faceDownScore;
         if (!showExtensions) return null;
         return (
           <div className="extensions-row">
+            {faceDownHand && (
+              <button
+                type="button"
+                className="opponent-backs opponent-hand-backs"
+                data-zone="hand"
+                onClick={() => show({ kind: "hand", seat })}
+                aria-label={`Inspect ${name}’s ${handPile.count} face-down hand card${handPile.count === 1 ? "" : "s"}`}
+                title={`Click to view ${name}’s hand (${handPile.count} face-down)`}
+              >
+                <span className="score-backs-label">Hand</span>
+                <span className="score-backs-strip">
+                  {handBacks.map((back) => (
+                    <CardBack key={back.key} age={back.age} set={back.set} mini />
+                  ))}
+                </span>
+              </button>
+            )}
             {faceDownScore && (
               <button
                 type="button"
-                className="opponent-score-backs"
+                className="opponent-backs opponent-score-backs"
+                data-zone="score"
                 onClick={() => show({ kind: "score", seat })}
                 aria-label={`Inspect ${name}’s ${score.count} face-down scored card${score.count === 1 ? "" : "s"}`}
                 title={`Click to view ${name}’s score pile (${score.count} face-down)`}
               >
                 <span className="score-backs-label">Score</span>
                 <span className="score-backs-strip">
-                  {sortedBacks.map((back) => (
+                  {scoreBacks.map((back) => (
                     <CardBack key={back.key} age={back.age} set={back.set} mini />
                   ))}
                 </span>
@@ -906,16 +969,28 @@ function Player({
                 </span>
               ))}
             {enabled?.includes("echoes") &&
-              (mine ? (
-                <button type="button" onClick={() => show("forecast")}>
+              (faceDownForecast ? (
+                <button
+                  type="button"
+                  className="opponent-backs opponent-forecast-backs"
+                  data-zone="forecast"
+                  onClick={() => show({ kind: "forecast", seat })}
+                  aria-label={`Inspect ${name}’s ${forecast.count} face-down Forecast card${forecast.count === 1 ? "" : "s"}`}
+                  title={`Click to view ${name}’s Forecast (${forecast.count} face-down)`}
+                >
+                  <Telescope className="score-backs-icon" aria-hidden="true" />
+                  <span className="score-backs-label">Forecast</span>
+                  <span className="score-backs-strip">
+                    {forecastBacks.map((back) => (
+                      <CardBack key={back.key} age={back.age} set={back.set} mini />
+                    ))}
+                  </span>
+                </button>
+              ) : (
+                <button type="button" onClick={() => show({ kind: "forecast", seat })}>
                   <Telescope />
                   Forecast · {forecast.count}
                 </button>
-              ) : (
-                <span>
-                  <Telescope />
-                  Forecast · {forecast.count}
-                </span>
               ))}
             {enabled?.includes("artifacts") && (
               <>
@@ -1649,22 +1724,39 @@ export function Table({
           )}
         </Modal>
       )}
-      {panel === "forecast" && (
-        <Modal title={`${own} Forecast`} close={close}>
-          <p>When you meld a card, a forecast card of the same or a lower value can enter play.</p>
-          {pile(v, "forecast", v.viewer).count ? (
-            <div className="gallery">
-              {pile(v, "forecast", v.viewer).cards?.map((id) => (
-                <button type="button" key={id} onClick={() => show({ kind: "inspect", id })}>
-                  <Face id={id} />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p>Your Forecast is empty.</p>
-          )}
-        </Modal>
-      )}
+      {typeof panel === "object" &&
+        panel?.kind === "forecast" &&
+        (() => {
+          const seat = panel.seat;
+          const isOwn = seat === v.viewer && !spectator;
+          const forecastPile = pile(v, "forecast", seat);
+          const hasFaces = Boolean(forecastPile.cards?.length) && isOwn;
+          const title = isOwn ? `${own} Forecast` : `${name(seat)}’s Forecast`;
+          return (
+            <Modal title={title} close={close}>
+              <p>
+                {isOwn
+                  ? "When you meld a card, a forecast card of the same or a lower value can enter play."
+                  : `When ${name(seat)} melds a card, a forecast card of the same or a lower value can enter play.`}
+              </p>
+              {forecastPile.count ? (
+                hasFaces ? (
+                  <div className="gallery">
+                    {forecastPile.cards?.map((id) => (
+                      <button type="button" key={id} onClick={() => show({ kind: "inspect", id })}>
+                        <Face id={id} />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <FaceDownPileGallery targetPile={forecastPile} />
+                )
+              ) : (
+                <p>{isOwn ? "Your Forecast is empty." : `${name(seat)}’s Forecast is empty.`}</p>
+              )}
+            </Modal>
+          );
+        })()}
       {typeof panel === "object" &&
         panel?.kind === "score" &&
         (() => {
@@ -1675,8 +1767,6 @@ export function Table({
           const pilePts = scorePilePoints(v, seat, c);
           const bonus = bonusPoints(v, seat, c);
           const hasFaces = Boolean(scorePile.cards?.length) && isOwn;
-          const sortedBacks = !hasFaces ? sortedScoreBacks(scorePile) : [];
-          const hasBacksMetadata = Boolean(scorePile.backs?.length);
           const title = isOwn ? `${own} score pile` : `${name(seat)}’s score pile`;
           return (
             <Modal title={title} close={close}>
@@ -1709,18 +1799,7 @@ export function Table({
                     ))}
                   </div>
                 ) : (
-                  <>
-                    <p className="score-backs-note">
-                      {hasBacksMetadata
-                        ? "Cards are face down — only their ages and sets are public."
-                        : "Cards are face down."}
-                    </p>
-                    <div className="gallery score-backs-gallery">
-                      {sortedBacks.map((back) => (
-                        <CardBack key={back.key} age={back.age} set={back.set} />
-                      ))}
-                    </div>
-                  </>
+                  <FaceDownPileGallery targetPile={scorePile} />
                 )
               ) : (
                 <p>
@@ -1751,28 +1830,39 @@ export function Table({
           )}
         </Modal>
       )}
-      {typeof panel === "object" && panel?.kind === "hand" && (
-        <Modal title={`${name(panel.seat)}’s hand`} close={close}>
-          {!game.admin?.allHands && (
-            <p>You can inspect and meld these cards during your first action.</p>
-          )}
-          {pile(v, "hand", panel.seat).cards?.length ? (
-            <div className="gallery">
-              {pile(v, "hand", panel.seat).cards?.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => show({ kind: "inspect", id, owner: panel.seat })}
-                >
-                  <Face id={id} />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p>This hand is empty.</p>
-          )}
-        </Modal>
-      )}
+      {typeof panel === "object" &&
+        panel?.kind === "hand" &&
+        (() => {
+          const seat = panel.seat;
+          const handPile = pile(v, "hand", seat);
+          const hasFaces = Boolean(handPile.cards?.length);
+          return (
+            <Modal title={`${name(seat)}’s hand`} close={close}>
+              {hasFaces && !game.admin?.allHands && (
+                <p>You can inspect and meld these cards during your first action.</p>
+              )}
+              {handPile.count ? (
+                hasFaces ? (
+                  <div className="gallery">
+                    {handPile.cards?.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => show({ kind: "inspect", id, owner: seat })}
+                      >
+                        <Face id={id} />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <FaceDownPileGallery targetPile={handPile} />
+                )
+              ) : (
+                <p>This hand is empty.</p>
+              )}
+            </Modal>
+          );
+        })()}
       {typeof panel === "object" && panel?.kind === "inspect" && (
         <Details game={game} panel={panel} close={close} busy={busy} send={submit} />
       )}
