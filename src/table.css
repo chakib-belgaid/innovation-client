@@ -1697,8 +1697,8 @@ button.gold:enabled:hover,
   }
 }
 
-/* Opponent face-down score pile strip & CardBack tiles */
-.opponent-score-backs {
+/* Opponent face-down pile strips (hand, score, forecast) & CardBack tiles */
+.opponent-backs {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1710,10 +1710,15 @@ button.gold:enabled:hover,
   max-width: 100%;
   min-width: 0;
 }
-.opponent-score-backs:hover {
+.opponent-backs:hover {
   border-color: #ffd88d99;
   background: #1b2238cc;
   color: #fff4d5;
+}
+.score-backs-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
 }
 .score-backs-label {
   font: 600 11.5px / 1 var(--display);
