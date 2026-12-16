@@ -32,6 +32,73 @@
   mix-blend-mode: screen;
   filter: drop-shadow(0 0 14px #f7af3e88);
 }
+.zone-callout {
+  position: fixed;
+  pointer-events: none;
+  z-index: 24;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #ffd88dbb;
+  background: linear-gradient(145deg, #1b2238eb, #101524f2);
+  color: #ffe9b8;
+  font:
+    700 11.5px / 1.25 Jakarta,
+    sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px #040712a8;
+}
+.dogma-banner {
+  position: fixed;
+  left: 50%;
+  pointer-events: none;
+  z-index: 23;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid #f7cf7d88;
+  background: linear-gradient(145deg, #171f35e8, #0e1424f0);
+  box-shadow:
+    0 12px 26px #040712b0,
+    inset 0 0 0 1px #ffe7b022;
+  backdrop-filter: blur(8px);
+}
+.dogma-banner img {
+  width: 44px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid #ffdfa888;
+  flex: none;
+}
+.dogma-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dogma-banner-copy strong {
+  font: 600 13.5px / 1.25 var(--serif);
+  color: #fff4d5;
+}
+.dogma-banner-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.dogma-banner-details span {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ffd98a1c;
+  border: 1px solid #f5cb774d;
+  color: #f6ddb0;
+  font:
+    600 11px / 1.3 Jakarta,
+    sans-serif;
+}
 
 /* Tactile card-face light sheen overlay and subtle deck art texture */
 .face::after {

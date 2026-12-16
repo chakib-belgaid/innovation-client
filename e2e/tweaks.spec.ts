@@ -1,0 +1,247 @@
+import { expect, test } from "@playwright/test";
+import { pile } from "../src/model";
+import { position } from "./table.fixture";
+
+test("bonus symbol icons stay centered and scaled inside their badges", async ({ page, request }) => {
+  const catalog = await (await request.get("/api/catalog")).json();
+  const echoesBonus = Object.values(
+    catalog.cards as Record<
+      string,
+      {
+        id: string;
+        set: string;
+        color: string;
+        slots: { icon: string | null; bonus_points?: number | null }[];
+      }
+    >,
+  ).find((c) => c.set === "echoes" && c.slots.some((s) => s.icon === "bonus" && s.bonus_points === 3));
+  if (!echoesBonus) throw new Error("Expected an Echoes card with a 3-point bonus slot");
+
+  const game = position();
+  game.extensions = ["echoes"];
+  game.view.piles = game.view.piles.filter((p) => !(p.zone === "board" && p.seat === "bot"));
+  game.view.piles.push({
+    zone: "board",
+    seat: "bot",
+    key: echoesBonus.color,
+    count: 1,
+    cards: [echoesBonus.id],
+    attrs: { splay: "none" },
+  });
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/#play");
+  await expect(page.locator(".opponent .totals .symbol.bonus")).toBeVisible();
+  await expect(page.locator(".opponent .stacks .symbol.bonus")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  const metrics = await page.evaluate(() => {
+    const totalBonus = document.querySelector(".opponent .totals .symbol.bonus");
+    const totalSvg = totalBonus?.querySelector("svg");
+    const cardBonus = document.querySelector(".opponent .stacks .symbol.bonus");
+    const cardValue = cardBonus?.querySelector(".bonus-value");
+    if (!totalBonus || !totalSvg || !cardBonus || !cardValue) return null;
+    const tb = totalBonus.getBoundingClientRect();
+    const ts = totalSvg.getBoundingClientRect();
+    const cb = cardBonus.getBoundingClientRect();
+    const cv = cardValue.getBoundingClientRect();
+    return {
+      totalDeltaY: Math.abs(ts.top + ts.height / 2 - (tb.top + tb.height / 2)),
+      totalDeltaX: Math.abs(ts.left + ts.width / 2 - (tb.left + tb.width / 2)),
+      cardDeltaY: Math.abs(cv.top + cv.height / 2 - (cb.top + cb.height / 2)),
+      cardFits: cv.height <= cb.height && cv.width <= cb.width,
+    };
+  });
+  expect(metrics).not.toBeNull();
+  expect(metrics?.totalDeltaY).toBeLessThanOrEqual(1.5);
+  expect(metrics?.totalDeltaX).toBeLessThanOrEqual(1.5);
+  expect(metrics?.cardDeltaY).toBeLessThanOrEqual(2.5);
+  expect(metrics?.cardFits).toBe(true);
+});
+
+test("turn notifications fire on transition to your turn, update tab title, and toggle cleanly", async ({
+  page,
+}) => {
+  const waiting = position();
+  waiting.legalActions = [];
+  waiting.view.store.turn.active = 1;
+
+  const yours = structuredClone(waiting);
+  yours.streamSeq++;
+  yours.view.store.turn.active = 0;
+  yours.view.store.turn.turnNumber = 12;
+  yours.legalActions = [{ type: "draw", age: 3 }];
+  yours.history.unshift("Atlas drew a card.");
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: waiting }));
+  await page.route("**/api/move", (route) => route.fulfill({ json: yours }));
+  await page.addInitScript(() => {
+    (window as unknown as { __notifications?: { title: string; body?: string }[] }).__notifications = [];
+    class FakeNotification {
+      static permission: NotificationPermission = "granted";
+      static requestPermission = async () => "granted" as NotificationPermission;
+      onclick: (() => void) | null = null;
+      constructor(title: string, options?: NotificationOptions) {
+        (
+          window as unknown as { __notifications: { title: string; body?: string }[] }
+        ).__notifications.push({
+          title,
+          body: options?.body,
+        });
+      }
+      close() {}
+    }
+    Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
+  });
+
+  await page.goto("/#play");
+  await expect(page).toHaveTitle("Innovation");
+  // Bot advances to your turn -> triggers in-app toast and tab title indicator.
+  const toast = page.locator(".turn-toast");
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText("Your turn");
+  await expect(page).toHaveTitle("● Your turn — Innovation");
+
+  // Dismissing the toast hides it cleanly.
+  await toast.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(toast).toBeHidden();
+
+  // Muting alerts in the toolbar clears the active tab indicator.
+  const toggle = page.locator(".turn-alert-toggle");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("data-alerts", "off");
+  await expect(page).toHaveTitle("Innovation");
+});
+
+test("self-executed dogma animates departing card, arriving draw, callout, and dogma banner", async ({
+  page,
+}) => {
+  const initial = position();
+  const next = structuredClone(initial);
+  next.streamSeq++;
+  // Simulate a self-executed dogma: B018 returned from hand to Age 2 deck, B027 drawn from Age 3 deck.
+  const hand = pile(next.view, "hand", "you");
+  hand.cards = ["B024", "B027"];
+  hand.count = 2;
+  pile(next.view, "deck", undefined, "2").count = 1;
+  pile(next.view, "deck", undefined, "3").count = 7;
+  next.history.unshift("You activated Writing.");
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: initial }));
+  await page.route("**/api/move", (route) => route.fulfill({ json: next }));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const anim = animate.apply(this, args);
+      if (
+        this.classList.contains("flying") ||
+        this.classList.contains("dogma-banner") ||
+        this.classList.contains("zone-callout")
+      ) {
+        anim.pause();
+        anim.currentTime = 420;
+      }
+      return anim;
+    };
+  });
+
+  await page.goto("/#play");
+  await page.locator('.mine .stack[data-color="blue"]').click();
+  await page.getByRole("button", { name: "Activate dogma" }).click();
+
+  await expect(page.locator(".dogma-banner")).toContainText("You activated Writing.");
+  await expect(page.locator(".flying")).toHaveCount(2);
+  await expect(page.locator(".zone-callout")).toHaveCount(2);
+});
+
+for (const width of [1440, 390]) {
+  test(`opponent face-down score pile renders inline backs and inspect modal at ${width}px`, async ({
+    page,
+  }) => {
+    const game = position();
+    game.extensions = ["echoes"];
+    game.view.piles = game.view.piles.filter((p) => !(p.zone === "score" && p.seat === "bot"));
+    game.view.piles.push({
+      zone: "score",
+      seat: "bot",
+      count: 3,
+      backs: [
+        { age: 5, set: "echoes" },
+        { age: 1, set: "base" },
+        { age: 3, set: "base" },
+      ],
+      attrs: {},
+    });
+
+    await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+    await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+    await page.goto("/#play");
+    await page.evaluate(() => document.fonts.ready);
+
+    // Inline strip shows sorted face-down mini card backs (1, 3, 5).
+    const strip = page.locator(".opponent .opponent-score-backs");
+    await expect(strip).toBeVisible();
+    await expect(strip.locator(".card-back-mini .card-back-age")).toHaveText(["1", "3", "5"]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    // Clicking the strip opens Atlas's face-down score pile modal.
+    await strip.click();
+    const dialog = page.getByRole("dialog", { name: "Atlas’s score pile" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".card-back-face .card-back-age")).toHaveText(["1", "3", "5"]);
+    await expect(dialog.locator(".card-back-face")).toHaveCount(3);
+    await expect(dialog).toContainText("9 total points");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+  });
+}
+
+test("claimed regular achievements use the same player colors and emblems as special achievements", async ({
+  page,
+}) => {
+  const game = position();
+  game.view.seats = ["you", "bot", "bot2", "bot3"];
+  game.view.store.specials = {
+    you: ["wonder"],
+    bot: ["empire"],
+    bot2: ["universe"],
+    bot3: ["world"],
+  };
+  game.view.store.specialPool = ["monument"];
+  game.view.piles.push(
+    { zone: "achievements", seat: "you", key: "1", count: 1, attrs: {} },
+    { zone: "achievements", seat: "bot", key: "2", count: 1, attrs: {} },
+    { zone: "achievements", seat: "bot2", key: "3", count: 1, attrs: {} },
+    { zone: "achievements", seat: "bot3", key: "4", count: 1, attrs: {} },
+    { zone: "achievementPool", key: "5", count: 1, attrs: {} },
+  );
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: game }));
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/#play");
+  await page.getByRole("button", { name: "Achievements", exact: true }).click();
+  await expect(page.locator(".claims button")).toHaveCount(10);
+
+  for (const [age, seat, special] of [
+    [1, "you", "wonder"],
+    [2, "bot", "empire"],
+    [3, "bot2", "universe"],
+    [4, "bot3", "world"],
+  ] as const) {
+    const claim = page.locator(`.claims button[data-age="${age}"]`);
+    const specialRow = page.locator(`.special[data-special="${special}"]`);
+    await expect(claim).toHaveAttribute("data-player", seat);
+    await expect(claim.locator(".claim-owner svg")).toHaveCount(1);
+    const specialBg = await specialRow.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(claim).toHaveCSS("background-color", specialBg);
+    await expect(claim).toHaveCSS("opacity", "1");
+  }
+
+  // Unclaimed available (Age 5) and removed (Age 6) regular achievements stay uncolored.
+  await expect(page.locator('.claims button[data-age="5"]')).not.toHaveAttribute("data-player", /.+/);
+  await expect(page.locator('.claims button[data-age="5"]')).toContainText("25 points");
+  await expect(page.locator('.claims button[data-age="6"]')).not.toHaveAttribute("data-player", /.+/);
+  await expect(page.locator('.claims button[data-age="6"]')).toContainText("Removed");
+});

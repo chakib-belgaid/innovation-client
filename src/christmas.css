@@ -437,6 +437,9 @@
 }
 [data-theme="christmas"] .journal,
 [data-theme="christmas"] dialog,
+[data-theme="christmas"] .turn-toast,
+[data-theme="christmas"] .dogma-banner,
+[data-theme="christmas"] .zone-callout,
 [data-theme="christmas"] .actions > button:not(.gold, .can-claim) {
   background: var(--pine);
 }

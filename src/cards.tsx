@@ -67,8 +67,21 @@ export function SymbolIcon({
         role="img"
         aria-label={value == null ? "Bonus" : `Bonus ${value}`}
         title="Bonus"
+        data-digits={value != null && value >= 10 ? 2 : undefined}
       >
-        {value ?? "+"}
+        {value == null ? (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 5.5v13M5.5 12h13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3.3"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : (
+          <span className="bonus-value">{value}</span>
+        )}
       </span>
     );
   const glyph = motif ? c.motifs[motif] : c.glyphs[name];
@@ -215,6 +228,35 @@ export function Face({
           ))}
         </span>
       )}
+    </span>
+  );
+}
+
+/** Face-down card showing its public back (age and expansion set) without revealing the card face. */
+export function CardBack({
+  age,
+  set = "base",
+  mini = false,
+}: {
+  age?: number;
+  set?: SetId;
+  mini?: boolean;
+}) {
+  const family: SetId = set in setIcons ? set : "base";
+  const label = age !== undefined ? `Face-down Age ${age} ${promptName(family)} card` : "Face-down card";
+  return (
+    <span
+      className={mini ? "card-back-mini" : "card-back-face"}
+      data-set={family}
+      data-age={age}
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      <span className="card-back-art">
+        <b className="card-back-age">{age ?? "?"}</b>
+      </span>
+      {!mini && <SetBadge set={family} />}
     </span>
   );
 }
