@@ -8,7 +8,13 @@ import {
   specialProgress,
   summarizeBoardDogma,
 } from "../src/model";
-import { buildMovePlan, resolveDepartedDestination, splayCalloutLabel } from "../src/motion-plan";
+import {
+  STAGE_HOLD_MS,
+  buildDogmaSequence,
+  buildMovePlan,
+  resolveDepartedDestination,
+  splayCalloutLabel,
+} from "../src/motion-plan";
 import {
   formatDocumentTitle,
   isActionableTurn,
@@ -841,4 +847,150 @@ test("specialProgress reports live progress for Base and state-based expansion s
 
   // Single-turn event special cannot be tracked from static state -> null
   expect(specialProgress(view, "you", "echoes-turn", catalog)).toBeNull();
+});
+
+test("buildDogmaSequence stages multi-draw and draw-then-discard dogmas with a 500ms hold", () => {
+  const catalog = {
+    cards: {
+      alchemy: {
+        id: "alchemy",
+        name: "Alchemy",
+        age: 3,
+        value: 3,
+        color: "blue",
+        set: "base",
+        featured: "castle",
+        slots: [{ icon: "castle" }, { icon: "castle" }, { icon: "castle" }, { icon: "castle" }],
+        effects: [],
+      },
+      archery: {
+        id: "archery",
+        name: "Archery",
+        age: 1,
+        value: 1,
+        color: "red",
+        set: "base",
+        featured: "castle",
+        slots: [{ icon: "castle" }, { icon: "castle" }, { icon: "castle" }, { icon: "castle" }],
+        effects: [],
+      },
+      printing: {
+        id: "printing",
+        name: "Printing Press",
+        age: 4,
+        value: 4,
+        color: "blue",
+        set: "base",
+        featured: "bulb",
+        slots: [],
+        effects: [],
+      },
+      navigation: {
+        id: "navigation",
+        name: "Navigation",
+        age: 4,
+        value: 4,
+        color: "green",
+        set: "echoes",
+        featured: "crown",
+        slots: [],
+        effects: [],
+      },
+    },
+    special: {},
+    sets: { base: { available: 105, total: 105 } },
+    glyphs: {},
+    motifs: {},
+    visible: {},
+  } as unknown as Catalog;
+
+  const baseView = (piles: View["piles"]): View => ({
+    matchId: "m-alchemy",
+    viewer: "you",
+    seats: ["you", "bot"],
+    piles,
+    status: { finished: false, winners: [], reason: null },
+    pending: null,
+    store: {
+      turn: { phase: "playing", active: 0, actionsRemaining: 1, turnNumber: 4 },
+      target: 6,
+      specials: { you: [], bot: [] },
+      specialPool: [],
+      meldCommitted: { you: true, bot: true },
+    },
+  });
+
+  // 1. Multi-draw Alchemy success + discard/return of another hand card
+  const startSuccess = baseView([
+    { zone: "hand", seat: "you", count: 1, cards: ["archery"], attrs: {} },
+    { zone: "deck", key: "1", count: 8, attrs: {} },
+    { zone: "deck", key: "4", count: 10, attrs: {} },
+  ]);
+  const endSuccess = baseView([
+    { zone: "hand", seat: "you", count: 2, cards: ["printing", "navigation"], attrs: {} },
+    { zone: "deck", key: "1", count: 9, attrs: {} },
+    { zone: "deck", key: "4", count: 8, attrs: {} },
+  ]);
+  const seq = buildDogmaSequence(
+    startSuccess,
+    endSuccess,
+    { id: 10, seat: "you", text: "You activated Alchemy.", details: [], card: "alchemy" },
+    catalog,
+  );
+  expect(seq).not.toBeNull();
+  expect(seq?.holdMs).toBe(STAGE_HOLD_MS);
+  expect(seq?.holdMs).toBe(500);
+  expect(seq?.draws.map((d) => ({ id: d.id, age: d.age, set: d.set }))).toEqual([
+    { id: "printing", age: 4, set: "base" },
+    { id: "navigation", age: 4, set: "echoes" },
+  ]);
+  expect(seq?.discards.map((d) => ({ id: d.id, label: d.actionLabel }))).toEqual([
+    { id: "archery", label: "Returned" },
+  ]);
+
+  // 2. Alchemy bust: 6 castles -> drew 2 Age 4 cards & hit red, returning all drawn cards + entire hand
+  const startBust = baseView([
+    { zone: "board", seat: "you", key: "blue", count: 1, cards: ["alchemy"], attrs: {} },
+    { zone: "board", seat: "you", key: "red", count: 1, cards: ["archery"], attrs: {} },
+    { zone: "hand", seat: "you", count: 1, cards: ["printing"], attrs: {} },
+    { zone: "deck", key: "4", count: 10, attrs: {} },
+  ]);
+  const endBust = baseView([
+    { zone: "board", seat: "you", key: "blue", count: 1, cards: ["alchemy"], attrs: {} },
+    { zone: "board", seat: "you", key: "red", count: 1, cards: ["archery"], attrs: {} },
+    { zone: "hand", seat: "you", count: 0, cards: [], attrs: {} },
+    { zone: "deck", key: "4", count: 11, attrs: {} },
+  ]);
+  const bustSeq = buildDogmaSequence(
+    startBust,
+    endBust,
+    {
+      id: 11,
+      seat: "you",
+      text: "You activated Alchemy.",
+      details: ["You · −1 in hand"],
+      card: "alchemy",
+    },
+    catalog,
+  );
+  expect(bustSeq).not.toBeNull();
+  expect(bustSeq?.draws).toHaveLength(2);
+  expect(bustSeq?.draws.every((d) => d.age === 4 && d.actionLabel === "Drawn · Returned")).toBe(true);
+  expect(bustSeq?.discards.map((d) => d.id)).toEqual(["printing"]);
+  expect(bustSeq?.holdMs).toBe(500);
+
+  // 3. Plain single draw action does NOT trigger the dogma stage
+  const simpleDraw = buildDogmaSequence(
+    baseView([
+      { zone: "hand", seat: "you", count: 0, cards: [], attrs: {} },
+      { zone: "deck", key: "4", count: 10, attrs: {} },
+    ]),
+    baseView([
+      { zone: "hand", seat: "you", count: 1, cards: ["printing"], attrs: {} },
+      { zone: "deck", key: "4", count: 9, attrs: {} },
+    ]),
+    { id: 12, seat: "you", text: "You drew from Age 4.", details: [] },
+    catalog,
+  );
+  expect(simpleDraw).toBeNull();
 });

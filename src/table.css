@@ -899,7 +899,9 @@ button.gold,
   place-items: center;
   width: 29px;
   height: 35px;
-  font: 600 16px var(--display);
+  font: 800 16px var(--display);
+  font-variant-numeric: tabular-nums;
+  color: #ffe7b0;
   border: 1px solid #dfc38480;
   box-shadow:
     inset 0 0 0 2px #171626,
@@ -913,6 +915,9 @@ button.gold,
 }
 .decks small {
   font-size: 11px;
+  font-weight: 700;
+  color: #93d6ff;
+  font-variant-numeric: tabular-nums;
 }
 .decks .active strong {
   background: #f8cf82;
@@ -1588,6 +1593,11 @@ button.gold:enabled:hover,
   opacity: 0.62;
   border-color: #d2af7045;
 }
+.turn-alert-toggle[data-alerts="push"] {
+  border-color: #6ef0c4b8;
+  color: #84f5d2;
+  box-shadow: 0 0 12px #45d2a83d;
+}
 .turn-toast {
   position: fixed;
   inset: 68px 16px auto auto;
@@ -1734,30 +1744,57 @@ button.gold:enabled:hover,
   min-width: 0;
 }
 .card-back-mini {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 28px;
-  border-radius: 4px;
-  border: 1px solid var(--set-border, #dfc384);
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 34px;
+  height: 42px;
+  border-radius: 5px;
+  border: 1.5px solid var(--set-border, #dfc384);
   background:
-    linear-gradient(#1214279e, #121427cc),
+    linear-gradient(#1214279c, #121427d2),
     url("/art/card-back.webp") center / cover no-repeat;
   box-shadow:
     inset 0 0 0 1px #171626,
-    0 2px 4px #05071280;
+    0 2px 5px #05071288;
   color: var(--set-fg, #ffe9b8);
+  overflow: hidden;
   flex: none;
 }
 .card-back-mini .card-back-art {
+  flex: 1;
+  min-height: 0;
   display: grid;
   place-items: center;
   width: 100%;
-  height: 100%;
+  padding-inline: 2px;
 }
 .card-back-mini .card-back-age {
-  font: 700 12.5px / 1 var(--display);
-  text-shadow: 0 1px 2px #050712;
+  font: 800 14px / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: #fff6dc;
+  text-shadow: 0 1px 3px #050712;
+}
+.card-back-mini-set {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 3px;
+  min-height: 13px;
+  border-top: 1px solid color-mix(in oklab, var(--set-border, #dfc384) 75%, transparent);
+  background: var(--set-bg, #1b1922);
+  color: var(--set-fg, #e8d8b5);
+  font:
+    800 7.5px / 1 Jakarta,
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.card-back-mini .card-back-mini-set svg {
+  width: 8.5px;
+  height: 8.5px;
+  flex: none;
 }
 .score-backs-note {
   font-size: 13px;
@@ -1775,7 +1812,7 @@ button.gold:enabled:hover,
   aspect-ratio: 0.74;
   padding: 4px;
   border-radius: 10px;
-  border: 1px solid var(--set-border, #dfc384);
+  border: 1.5px solid var(--set-border, #dfc384);
   background: linear-gradient(
     140deg,
     color-mix(in oklab, var(--set-border, #dfc384) 38%, #1a1d2e),
@@ -1802,13 +1839,14 @@ button.gold:enabled:hover,
 .card-back-face .card-back-age {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #242942ee, #101322f2);
-  border: 1.5px solid var(--set-border, #f0c77c);
-  color: #fff3d4;
-  font: 700 24px / 1 var(--display);
+  border: 2px solid var(--set-border, #f0c77c);
+  color: var(--set-fg, #fff3d4);
+  font: 800 25px / 1 var(--display);
+  font-variant-numeric: tabular-nums;
   box-shadow:
     0 4px 12px #050712a8,
     inset 0 0 0 2px #141728;
@@ -1826,11 +1864,15 @@ button.gold:enabled:hover,
 }
 @media (max-width: 740px) {
   .card-back-mini {
-    width: 19px;
-    height: 24px;
+    min-width: 30px;
+    height: 38px;
   }
   .card-back-mini .card-back-age {
-    font-size: 11px;
+    font-size: 12.5px;
+  }
+  .card-back-mini-set {
+    font-size: 7px;
+    padding: 1.5px 2px;
   }
 }
 
@@ -2080,7 +2122,7 @@ button.gold:enabled:hover,
   white-space: nowrap;
 }
 
-/* Special achievement live progress bar */
+/* Special achievement live progress bar & bold color-coded numerals */
 .special-progress {
   margin-top: 7px;
   display: grid;
@@ -2095,13 +2137,36 @@ button.gold:enabled:hover,
 }
 .special-progress-value {
   font:
-    700 11.5px / 1.25 Jakarta,
+    700 12px / 1.25 Jakarta,
     sans-serif;
-  color: #f4d38a;
+  font-variant-numeric: tabular-nums;
+  color: #d2cbe0;
   letter-spacing: 0.02em;
 }
+.special-progress-value .num-current {
+  font-weight: 800;
+  font-size: 13.5px;
+  color: #a8b4cb;
+}
+.special-progress-value .num-sep {
+  margin-inline: 1px;
+  color: #8f96b0;
+  font-weight: 600;
+}
+.special-progress-value .num-target {
+  font-weight: 800;
+  font-size: 12.5px;
+  color: #dfd6ec;
+}
+.special-progress[data-band="mid"] .num-current {
+  color: #7cd8ff;
+}
+.special-progress[data-band="close"] .num-current {
+  color: #ffd469;
+}
+.special-progress[data-band="ready"] .num-current,
 .special-progress[data-ready="true"] .special-progress-value {
-  color: #84f2c8;
+  color: #6ff2a8;
 }
 .special-progress-detail {
   font-size: 11px;
@@ -2119,8 +2184,57 @@ button.gold:enabled:hover,
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #b88b3a, #f5d484);
+  background: linear-gradient(90deg, #4f789a, #7cd8ff);
+}
+.special-progress[data-band="close"] .special-progress-fill {
+  background: linear-gradient(90deg, #c98e2b, #ffd469);
 }
 .special-progress[data-ready="true"] .special-progress-fill {
-  background: linear-gradient(90deg, #2cb690, #7ef0c8);
+  background: linear-gradient(90deg, #2cb690, #6ff2a8);
+}
+
+/* Bold, color-coded table & modal numerals for rapid visual scanning */
+.stat-num,
+.stats [data-stat="score"] .score-bonus,
+.score-summary-line .num-score,
+.score-summary-line .num-bonus,
+.score-summary-line .num-trophy,
+.score-summary-line .num-accent {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.stat-hand-num {
+  color: #7fd2ff;
+}
+.stat-score-num,
+.score-summary-line .num-score {
+  color: #ffd466;
+}
+.stats [data-stat="score"] .score-bonus,
+.score-summary-line .num-bonus {
+  color: #6ef0d2;
+}
+.stat-trophy-num,
+.score-summary-line .num-trophy {
+  color: #82f0b4;
+}
+.stats [data-stat="trophy"][data-close="true"] .stat-trophy-num {
+  color: #ffe27a;
+}
+.stat-denom {
+  color: #b5b2c8;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.score-summary-line .num-accent {
+  color: #9ed4ff;
+}
+.claims button b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.claims button small {
+  font-weight: 700;
+  color: #f4d38a;
+  font-variant-numeric: tabular-nums;
 }

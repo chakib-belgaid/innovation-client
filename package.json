@@ -26,7 +26,7 @@
     "lint": "biome lint .",
     "test": "bun test tests",
     "typecheck": "tsc --noEmit",
-    "build": "bun build src/main.tsx --external=/art/* --target=browser --outdir=dist --minify --production",
+    "build": "bun build src/main.tsx --external=/art/* --target=browser --outdir=dist --minify --production && bun build src/sw.ts --target=browser --outdir=dist --minify --production",
     "start": "bun run build && bun server/index.ts",
     "test:browser": "playwright test"
   },

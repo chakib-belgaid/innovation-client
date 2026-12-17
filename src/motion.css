@@ -1,24 +1,270 @@
 .face.flying,
 .card-back.flying,
+.stage-card-synthetic.flying,
 .gold-spark,
 .dogma-seal {
   position: fixed;
   pointer-events: none;
-  z-index: 20;
+  z-index: 28;
   margin: 0;
 }
-.face.flying {
+.face.flying,
+.stage-card-synthetic.flying {
   box-shadow:
     0 12px 30px #04071693,
     0 0 0 1px #ffdf97;
 }
 .card-back {
-  background: #15182b url("/art/card-back.webp") center / cover no-repeat;
-  border: 2px solid #f0c77c;
-  border-radius: 6px;
+  display: inline-flex;
+  flex-direction: column;
+  overflow: hidden;
+  background:
+    linear-gradient(#1214279e, #121427d4),
+    url("/art/card-back.webp") center / cover no-repeat;
+  border: 2px solid var(--set-border, #f0c77c);
+  border-radius: 7px;
   box-shadow:
     0 10px 24px #04071699,
-    inset 0 0 0 1px #ffe7b055;
+    inset 0 0 0 1px #ffe7b044;
+}
+.card-back .card-back-art {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.card-back .card-back-age {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #242942ee, #101322f2);
+  border: 1.5px solid var(--set-border, #f0c77c);
+  color: var(--set-fg, #fff3d4);
+  font: 800 14px / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #050712;
+}
+.card-back .card-back-tag {
+  display: block;
+  text-align: center;
+  padding: 2px 4px;
+  border-top: 1px solid color-mix(in oklab, var(--set-border, #f0c77c) 75%, transparent);
+  background: var(--set-bg, #1b1922);
+  color: var(--set-fg, #e8d8b5);
+  font:
+    800 8px / 1.1 Jakarta,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-card-back {
+  width: 96px;
+  height: 132px;
+  border-radius: 9px;
+}
+.stage-card-back .card-back-age {
+  min-width: 42px;
+  min-height: 42px;
+  font-size: 22px;
+  border-width: 2px;
+}
+.stage-card-back .card-back-tag {
+  padding: 4px 6px;
+  font-size: 9.5px;
+}
+
+/* Main-screen sequential multi-draw / discard Dogma Stage */
+.dogma-stage {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: max-content;
+  max-width: min(760px, calc(100vw - 28px));
+  padding: 14px 18px 16px;
+  border-radius: 16px;
+  border: 1px solid #f7cf7d99;
+  background: linear-gradient(155deg, #171f35f2, #0d1222f7);
+  box-shadow:
+    0 22px 54px #030611d6,
+    0 0 0 1px #ffe7b026;
+  backdrop-filter: blur(12px);
+}
+.dogma-stage-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.dogma-stage-head img {
+  width: 50px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #ffdfa899;
+  flex: none;
+}
+.dogma-stage-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.dogma-stage-title strong {
+  font: 700 14.5px / 1.25 var(--serif);
+  color: #fff4d5;
+}
+.dogma-stage-phase {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #7cd8ff77;
+  background: #102b3d;
+  color: #8ee0ff;
+  font:
+    700 10.5px / 1.2 Jakarta,
+    sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.dogma-stage[data-phase="discard"] .dogma-stage-phase {
+  border-color: #ff9c7d88;
+  background: #36191a;
+  color: #ffb89e;
+}
+.dogma-stage[data-phase="hold"] .dogma-stage-phase {
+  border-color: #6ef0b888;
+  background: #12332a;
+  color: #82f5c8;
+}
+.dogma-stage-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: opacity 0.2s ease;
+}
+.dogma-stage-section[data-pending="true"] {
+  opacity: 0.25;
+}
+.dogma-stage-section-label {
+  font:
+    800 11px / 1 Jakarta,
+    sans-serif;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #8bd8ff;
+}
+.dogma-stage-section[data-kind="discard"] .dogma-stage-section-label {
+  color: #ffb394;
+}
+.dogma-stage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+.dogma-stage-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(8px) scale(0.86);
+  transition:
+    opacity 0.22s ease,
+    transform 0.24s cubic-bezier(0.22, 1.15, 0.36, 1),
+    filter 0.22s ease;
+}
+.dogma-stage-slot[data-arrived="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.dogma-stage-slot[data-swept="true"] {
+  opacity: 0.42;
+  filter: saturate(0.55);
+  transform: translateY(-4px) scale(0.94);
+}
+.dogma-stage-slot .stage-card-face {
+  width: 96px;
+  height: 132px;
+  font-size: 9px;
+}
+.stage-card-synthetic {
+  display: flex;
+  flex-direction: column;
+  width: 96px;
+  height: 132px;
+  border-radius: 9px;
+  border: 1.5px solid var(--light, #dfc384);
+  background: linear-gradient(160deg, var(--suit, #2a2438), #121524);
+  overflow: hidden;
+  color: #fff6e0;
+}
+.stage-card-synth-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  font:
+    700 9.5px / 1.1 Jakarta,
+    sans-serif;
+  background: #0b0e18a8;
+}
+.stage-card-synth-top b {
+  font-weight: 800;
+  color: #ffd97d;
+  font-variant-numeric: tabular-nums;
+}
+.stage-card-synth-top span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-card-synthetic img {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: cover;
+}
+.stage-card-synth-set {
+  padding: 3px 5px;
+  text-align: center;
+  background: var(--set-bg, #1b1922);
+  color: var(--set-fg, #e8d8b5);
+  border-top: 1px solid var(--set-border, #c8b282);
+  font:
+    800 8.5px / 1 Jakarta,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.dogma-stage-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #7cd8ff77;
+  background: #102a3d;
+  color: #9de4ff;
+  font:
+    700 10px / 1.2 Jakarta,
+    sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.dogma-stage-pill[data-kind="discard"] {
+  border-color: #ff9c7d88;
+  background: #381a1b;
+  color: #ffbfa6;
 }
 .gold-spark {
   width: 5px;

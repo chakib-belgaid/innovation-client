@@ -191,6 +191,7 @@ type Panel =
   | { kind: "hand"; seat: Seat }
   | { kind: "score"; seat: Seat }
   | { kind: "forecast"; seat: Seat }
+  | { kind: "safe"; seat: Seat }
   | "history"
   | "achievements"
   | "decrees"
@@ -412,29 +413,49 @@ function AchievementList({ game, send, busy }: { game: Game; send: Send; busy: b
                   {goals[id as Special] ??
                     catalog.special[id].description.split(", or claim via")[0].replace(/\.?$/, ".")}
                 </p>
-                {progress && (
-                  <div
-                    className="special-progress"
-                    data-ready={(progress.met ?? progress.current >= progress.target) || undefined}
-                  >
-                    <div className="special-progress-row">
-                      <span className="special-progress-value">{progress.label}</span>
-                      {progress.detail && (
-                        <span className="special-progress-detail">{progress.detail}</span>
-                      )}
-                    </div>
-                    <div
-                      className="special-progress-track"
-                      role="progressbar"
-                      aria-label={`${catalog.special?.[id]?.name ?? promptName(id)} progress`}
-                      aria-valuenow={Math.min(progress.current, progress.target)}
-                      aria-valuemin={0}
-                      aria-valuemax={progress.target}
-                    >
-                      <span className="special-progress-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                )}
+                {progress &&
+                  (() => {
+                    const ready = Boolean(progress.met ?? progress.current >= progress.target);
+                    const band = ready
+                      ? "ready"
+                      : pct >= 65
+                        ? "close"
+                        : progress.current > 0
+                          ? "mid"
+                          : "zero";
+                    const ratioMatch = /^(\d+)\/(\d+)(.*)$/.exec(progress.label);
+                    return (
+                      <div className="special-progress" data-ready={ready || undefined} data-band={band}>
+                        <div className="special-progress-row">
+                          <span className="special-progress-value">
+                            {ratioMatch ? (
+                              <>
+                                <strong className="num-current">{ratioMatch[1]}</strong>
+                                <span className="num-sep">/</span>
+                                <strong className="num-target">{ratioMatch[2]}</strong>
+                                {ratioMatch[3]}
+                              </>
+                            ) : (
+                              progress.label
+                            )}
+                          </span>
+                          {progress.detail && (
+                            <span className="special-progress-detail">{progress.detail}</span>
+                          )}
+                        </div>
+                        <div
+                          className="special-progress-track"
+                          role="progressbar"
+                          aria-label={`${catalog.special?.[id]?.name ?? promptName(id)} progress`}
+                          aria-valuenow={Math.min(progress.current, progress.target)}
+                          aria-valuemin={0}
+                          aria-valuemax={progress.target}
+                        >
+                          <span className="special-progress-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })()}
               </div>
             </div>
           );
@@ -992,12 +1013,12 @@ function Player({
                 title={`${name}’s hand (${handPile.count} card${handPile.count === 1 ? "" : "s"}) · Click to inspect`}
               >
                 <Layers aria-hidden="true" />
-                {handPile.count}
+                <b className="stat-num stat-hand-num">{handPile.count}</b>
               </button>
             ) : (
               <span data-stat="hand" title="Hand size">
                 <Layers aria-hidden="true" />
-                {handPile.count}
+                <b className="stat-num stat-hand-num">{handPile.count}</b>
               </span>
             );
           })()}
@@ -1011,7 +1032,7 @@ function Player({
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
               </span>
-              <b>{points ?? 0}</b> <span>points</span>
+              <b className="stat-num stat-score-num">{points ?? 0}</b> <span>points</span>
             </button>
           ) : points !== null ? (
             <button
@@ -1032,7 +1053,7 @@ function Player({
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
               </span>
-              <b>{points}</b> <span>points</span>
+              <b className="stat-num stat-score-num">{points}</b> <span>points</span>
             </button>
           ) : (
             <button
@@ -1049,19 +1070,26 @@ function Player({
               <span className="score-badge" aria-hidden="true">
                 <Star fill="currentColor" strokeWidth={1.75} />
               </span>
-              <b>{score.count}</b> <span>scored</span>
+              <b className="stat-num stat-score-num">{score.count}</b> <span>scored</span>
               {bonus > 0 && <b className="score-bonus">+{bonus}</b>}
             </button>
           )}
-          <button
-            type="button"
-            data-stat="trophy"
-            title="Achievements"
-            onClick={() => show("achievements")}
-          >
-            <Trophy aria-hidden="true" />
-            {achievementCount(v, seat, c)}/{v.store.target}
-          </button>
+          {(() => {
+            const ach = achievementCount(v, seat, c);
+            return (
+              <button
+                type="button"
+                data-stat="trophy"
+                data-close={ach >= v.store.target - 1 || undefined}
+                title="Achievements"
+                onClick={() => show("achievements")}
+              >
+                <Trophy aria-hidden="true" />
+                <b className="stat-num stat-trophy-num">{ach}</b>
+                <span className="stat-denom">/{v.store.target}</span>
+              </button>
+            );
+          })()}
         </div>
       </div>
       {(() => {
@@ -1070,9 +1098,11 @@ function Player({
         const faceDownScore = !score.cards?.length && score.count > 0;
         const faceDownForecast =
           Boolean(enabled?.includes("echoes")) && !forecast.cards?.length && forecast.count > 0;
+        const faceDownSafe = Boolean(enabled?.includes("unseen")) && safe.count > 0;
         const handBacks = faceDownHand ? sortedCardBacks(handPile) : [];
         const scoreBacks = faceDownScore ? sortedCardBacks(score) : [];
         const forecastBacks = faceDownForecast ? sortedCardBacks(forecast) : [];
+        const safeBacks = faceDownSafe ? sortedCardBacks(safe) : [];
         const showExtensions =
           enabled?.some((set) => set !== "cities") ||
           revealedHand.length > 0 ||
@@ -1116,7 +1146,24 @@ function Player({
               </button>
             )}
             {enabled?.includes("unseen") &&
-              (mine ? (
+              (faceDownSafe ? (
+                <button
+                  type="button"
+                  className="opponent-backs opponent-safe-backs"
+                  data-zone="safe"
+                  onClick={() => show(mine ? "achievements" : { kind: "safe", seat })}
+                  aria-label={`Inspect ${mine ? "your" : `${name}’s`} ${safe.count} face-down Safe card${safe.count === 1 ? "" : "s"}`}
+                  title={`Click to view ${mine ? "your" : `${name}’s`} Safe (${safe.count} face-down)`}
+                >
+                  <Vault className="score-backs-icon" aria-hidden="true" />
+                  <span className="score-backs-label">Safe</span>
+                  <span className="score-backs-strip">
+                    {safeBacks.map((back) => (
+                      <CardBack key={back.key} age={back.age} set={back.set} mini />
+                    ))}
+                  </span>
+                </button>
+              ) : mine ? (
                 <button type="button" onClick={() => show("achievements")}>
                   <Vault />
                   Safe · {safe.count}
@@ -1785,6 +1832,7 @@ export function Table({
             <TurnAlertToggle
               alertsOn={turnAlerts.alertsOn}
               permission={turnAlerts.permission}
+              pushActive={turnAlerts.pushActive}
               onToggle={() => void turnAlerts.toggleAlerts()}
             />
           )}
@@ -2087,6 +2135,21 @@ export function Table({
           );
         })()}
       {typeof panel === "object" &&
+        panel?.kind === "safe" &&
+        (() => {
+          const seat = panel.seat;
+          const safePile = pile(v, "safe", seat);
+          return (
+            <Modal title={`${name(seat)}’s Safe`} close={close}>
+              {safePile.count ? (
+                <FaceDownPileGallery targetPile={safePile} />
+              ) : (
+                <p>{name(seat)}’s Safe is empty.</p>
+              )}
+            </Modal>
+          );
+        })()}
+      {typeof panel === "object" &&
         panel?.kind === "score" &&
         (() => {
           const seat = panel.seat;
@@ -2099,23 +2162,48 @@ export function Table({
           const title = isOwn ? `${own} score pile` : `${name(seat)}’s score pile`;
           return (
             <Modal title={title} close={close}>
-              <p>
-                {achievementCount(v, seat, c)} achievements · {achievements(v, seat).length} standard
-                ages
+              <p className="score-summary-line">
+                <strong className="num-trophy">{achievementCount(v, seat, c)}</strong> achievements ·{" "}
+                <strong className="num-accent">{achievements(v, seat).length}</strong> standard ages
               </p>
               {isOwn ? (
                 game.extensions?.some(
                   (id) => id === "echoes" || id === "cities" || id === "figures",
                 ) && (
-                  <p>
-                    {yourPoints(v, c)} total points including {bonus} from visible bonuses.
+                  <p className="score-summary-line">
+                    <strong className="num-score">{yourPoints(v, c)}</strong> total points including{" "}
+                    <strong className="num-bonus">{bonus}</strong> from visible bonuses.
                   </p>
                 )
               ) : (
-                <p>
-                  {pts !== null
-                    ? `${pts} total points (${pilePts ?? 0} from ${scorePile.count} face-down card${scorePile.count === 1 ? "" : "s"}${bonus > 0 ? ` + ${bonus} from visible bonuses` : ""}).`
-                    : `${scorePile.count} face-down card${scorePile.count === 1 ? "" : "s"} in score pile${bonus > 0 ? ` + ${bonus} from visible bonuses` : ""}.`}
+                <p className="score-summary-line">
+                  {pts !== null ? (
+                    <>
+                      <strong className="num-score">{pts}</strong> total points (
+                      <strong className="num-accent">{pilePts ?? 0}</strong> from{" "}
+                      <strong className="num-accent">{scorePile.count}</strong> face-down card
+                      {scorePile.count === 1 ? "" : "s"}
+                      {bonus > 0 && (
+                        <>
+                          {" "}
+                          + <strong className="num-bonus">{bonus}</strong> from visible bonuses
+                        </>
+                      )}
+                      ).
+                    </>
+                  ) : (
+                    <>
+                      <strong className="num-accent">{scorePile.count}</strong> face-down card
+                      {scorePile.count === 1 ? "" : "s"} in score pile
+                      {bonus > 0 && (
+                        <>
+                          {" "}
+                          + <strong className="num-bonus">{bonus}</strong> from visible bonuses
+                        </>
+                      )}
+                      .
+                    </>
+                  )}
                 </p>
               )}
               {scorePile.count ? (
