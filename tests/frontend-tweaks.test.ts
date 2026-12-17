@@ -4,7 +4,10 @@ import {
   type Catalog,
   type Game,
   type View,
+  activeDeckSets,
   activeStackEchoes,
+  isDrawDeckSet,
+  setSupply,
   specialProgress,
   summarizeBoardDogma,
 } from "../src/model";
@@ -12,7 +15,9 @@ import {
   STAGE_HOLD_MS,
   buildDogmaSequence,
   buildMovePlan,
+  dogmaAutoStepEnabled,
   resolveDepartedDestination,
+  setDogmaAutoStepEnabled,
   splayCalloutLabel,
 } from "../src/motion-plan";
 import {
@@ -993,4 +998,91 @@ test("buildDogmaSequence stages multi-draw and draw-then-discard dogmas with a 5
     catalog,
   );
   expect(simpleDraw).toBeNull();
+});
+
+test("per-set supply deck helpers separate Base from each enabled extension and detect draw decks", () => {
+  const view: View = {
+    matchId: "m-decks",
+    viewer: "you",
+    seats: ["you", "bot"],
+    pending: null,
+    status: { finished: false, winners: [], reason: null },
+    piles: [
+      { zone: "deck", key: "1", count: 12, attrs: {} },
+      { zone: "deck", key: "2", count: 9, attrs: {} },
+      { zone: "echoesDeck", key: "1", count: 6, attrs: {} },
+      { zone: "echoesDeck", key: "2", count: 4, attrs: {} },
+      { zone: "unseenDeck", key: "1", count: 5, attrs: {} },
+      { zone: "figuresDeck", key: "0", count: 15, attrs: {} },
+      { zone: "figuresDeck", key: "1", count: 3, attrs: {} },
+      { zone: "citiesDeck", key: "3", count: 2, attrs: {} },
+      { zone: "artifactsDeck", key: "4", count: 5, attrs: {} },
+    ],
+    store: {
+      turn: { phase: "playing", active: 0, actionsRemaining: 2, turnNumber: 2 },
+      target: 6,
+      specials: { you: [], bot: [] },
+      specialPool: [],
+      meldCommitted: { you: true, bot: true },
+    },
+  };
+
+  // Base-only view with no extension piles or enabled list returns only Base.
+  const baseOnly: View = {
+    ...view,
+    piles: [{ zone: "deck", key: "1", count: 10, attrs: {} }],
+  };
+  expect(activeDeckSets(baseOnly)).toEqual(["base"]);
+
+  // Multi-extension view returns Base first followed by active extensions in canonical order.
+  expect(activeDeckSets(view, ["echoes", "unseen", "figures"])).toEqual([
+    "base",
+    "unseen",
+    "echoes",
+    "cities",
+    "artifacts",
+    "figures",
+  ]);
+
+  // Individual set counts stay strictly isolated from one another.
+  expect(setSupply(view, "base", 1)).toBe(12);
+  expect(setSupply(view, "echoes", 1)).toBe(6);
+  expect(setSupply(view, "unseen", 1)).toBe(5);
+  expect(setSupply(view, "figures", 0)).toBe(15);
+  expect(setSupply(view, "figures", 1)).toBe(3);
+  expect(setSupply(view, "cities", 3)).toBe(2);
+  expect(setSupply(view, "artifacts", 4)).toBe(5);
+  expect(setSupply(view, "base", 0)).toBe(0);
+
+  // Standard draws pull from Base/Unseen/Echoes (Ages 1..11) and Figures (Age 0), not Cities/Artifacts/Figures 1..11.
+  expect(isDrawDeckSet("base", 1)).toBe(true);
+  expect(isDrawDeckSet("unseen", 1)).toBe(true);
+  expect(isDrawDeckSet("echoes", 1)).toBe(true);
+  expect(isDrawDeckSet("base", 0)).toBe(false);
+  expect(isDrawDeckSet("figures", 0)).toBe(true);
+  expect(isDrawDeckSet("figures", 1)).toBe(false);
+  expect(isDrawDeckSet("cities", 1)).toBe(false);
+  expect(isDrawDeckSet("artifacts", 1)).toBe(false);
+});
+
+test("dogmaAutoStepEnabled defaults to manual (false) and persists user toggle in localStorage", () => {
+  const store = new Map<string, string>();
+  const orig = globalThis.localStorage;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    },
+  });
+  try {
+    expect(dogmaAutoStepEnabled()).toBe(false);
+    setDogmaAutoStepEnabled(true);
+    expect(dogmaAutoStepEnabled()).toBe(true);
+    setDogmaAutoStepEnabled(false);
+    expect(dogmaAutoStepEnabled()).toBe(false);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: orig });
+  }
 });

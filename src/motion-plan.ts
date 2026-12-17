@@ -435,3 +435,23 @@ export function buildDogmaSequence(
     holdMs: STAGE_HOLD_MS,
   };
 }
+
+const AUTO_STEP_STORAGE_KEY = "innovation.dogmaAutoStep";
+
+/** Whether the user enabled automatic stepping & auto-close for multi-step dogmas (defaults to manual). */
+export function dogmaAutoStepEnabled(): boolean {
+  try {
+    return localStorage.getItem(AUTO_STEP_STORAGE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+/** Persists the user's manual vs automatic preference for multi-step dogma stepping. */
+export function setDogmaAutoStepEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUTO_STEP_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    /* Ignore storage failures in private browsing modes. */
+  }
+}

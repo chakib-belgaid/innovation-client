@@ -745,3 +745,92 @@ test("lastChoice records skipped vs confirmed answers without option IDs and cle
   host = await api.move("choice-host", play(host));
   expect(host.lastChoice).toBeUndefined();
 });
+
+test("server enriches hidden opponent piles with sorted public { age, set } backs without leaking card IDs", async () => {
+  const backCatalog = {
+    cards: {
+      B001: {
+        id: "B001",
+        name: "Archery",
+        set: "base",
+        color: "red",
+        value: 1,
+        age: 1,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+      E042: {
+        id: "E042",
+        name: "Telescope",
+        set: "echoes",
+        color: "blue",
+        value: 4,
+        age: 4,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+      U020: {
+        id: "U020",
+        name: "Cipher",
+        set: "unseen",
+        color: "purple",
+        value: 2,
+        age: 2,
+        featured: null,
+        slots: [],
+        effects: [],
+      },
+    },
+    sets: {
+      base: { available: 105, total: 105 },
+      echoes: { available: 105, total: 105 },
+      unseen: { available: 105, total: 105 },
+    },
+    special: {},
+    glyphs: {},
+    motifs: {},
+    visible: {},
+  } as unknown as Catalog;
+
+  const richApi = matches(engine.url, ":memory:", backCatalog);
+  try {
+    let host = await richApi.start("backs-host", ["echoes", "unseen"], 2, 1, "Chakib");
+    const matchId = host.view.matchId;
+    await richApi.join("backs-guest", token(host, "bot"), "Mia");
+    // Give bot two score cards in unsorted order across Echoes and Unseen sets.
+    engine.setScores(matchId, {
+      you: [],
+      bot: ["E042", "U020"],
+    });
+    // Host draws B001 into their own hand.
+    host = await richApi.move("backs-host", play(host, 0));
+
+    // Host sees bot's hidden score pile enriched with sorted public backs (Age 2 Unseen, Age 4 Echoes)
+    // while bot's actual card IDs remain hidden.
+    const botScoreFromHost = host.view.piles.find((p) => p.zone === "score" && p.seat === "bot");
+    expect(botScoreFromHost?.cards).toBeUndefined();
+    expect(botScoreFromHost?.backs).toEqual([
+      { age: 2, set: "unseen" },
+      { age: 4, set: "echoes" },
+    ]);
+
+    // Guest sees host's hidden hand enriched with Age 1 Base without seeing B001.
+    const guest = (await richApi.state("backs-guest")) as Game;
+    const hostHandFromGuest = guest.view.piles.find((p) => p.zone === "hand" && p.seat === "you");
+    expect(hostHandFromGuest?.cards).toBeUndefined();
+    expect(hostHandFromGuest?.backs).toEqual([{ age: 1, set: "base" }]);
+
+    // Repeated state() at the same version uses the in-memory backs cache (1 engine read, not 2).
+    const readsBefore = engine.getReads(matchId);
+    const cached = (await richApi.state("backs-host")) as Game;
+    expect(engine.getReads(matchId) - readsBefore).toBe(1);
+    expect(cached.view.piles.find((p) => p.zone === "score" && p.seat === "bot")?.backs).toEqual([
+      { age: 2, set: "unseen" },
+      { age: 4, set: "echoes" },
+    ]);
+  } finally {
+    richApi.close();
+  }
+});
