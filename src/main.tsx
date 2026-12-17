@@ -13,14 +13,16 @@ import {
 } from "./model";
 import { Admin } from "./admin";
 import { Failure, request } from "./api";
+import { type ActiveDogmaStage, DogmaStepper } from "./dogma-stepper";
 import { JoinGame, WatchGame, inviteFromLink, watchFromLink } from "./invite";
-import { unlockSound, cue } from "./sound";
-import { Guide, Menu, Modal } from "./ui";
 import { type Entry, appendLog, catchUp, describeMoves, restoreLog } from "./log";
 import { useMoveEffects } from "./motion";
+import type { DogmaStagePlan } from "./motion-plan";
 import { NewGame } from "./setup";
+import { cue, unlockSound } from "./sound";
 import { type ReplayControls, Table } from "./table";
 import { GameTheme, withViewTransition } from "./theme";
+import { Guide, Menu, Modal } from "./ui";
 import "./theme.css";
 import "./table.css";
 import "./endgame.css";
@@ -67,9 +69,14 @@ function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [game, setGame] = useState<Game | null>(null);
   const [back, setBack] = useState<Watchback | null>(null);
+  const [dogmaStage, setDogmaStage] = useState<ActiveDogmaStage | null>(null);
+  const stageSeq = useRef(1);
+  const handleStage = useCallback((plan: DogmaStagePlan | null) => {
+    setDogmaStage(plan ? { ...plan, key: stageSeq.current++ } : null);
+  }, []);
   const shown = back ? back.frames[back.at] : game;
   const shownEntries = back ? back.logs[back.at] : entries;
-  const prepareEffects = useMoveEffects(shown, shownEntries, catalog);
+  const prepareEffects = useMoveEffects(shown, shownEntries, catalog, handleStage);
   const [busy, working] = useState(true);
   const [error, fail] = useState("");
   const [screen, navigate] = useState<"library" | "guide" | "new" | null>(null);
@@ -143,7 +150,11 @@ function App() {
   const tableId = game?.view.matchId;
   useEffect(() => {
     setBack((b) => (b && b.frames[0]?.view.matchId !== tableId ? null : b));
+    setDogmaStage(null);
   }, [tableId]);
+  useEffect(() => {
+    if (!table) setDogmaStage(null);
+  }, [table]);
   // A spectator hears every move; a player only needs to when other people share the table, or
   // when bots play every seat, since the admin dashboard can run them too.
   const live =
@@ -306,7 +317,8 @@ function App() {
     : undefined;
   useEffect(() => {
     // Spectators never advance bots: the players' browsers do.
-    if (!game || game.spectator || !table || busy || error || screen || !botTurn(game)) return;
+    if (!game || game.spectator || !table || busy || error || screen || dogmaStage || !botTurn(game))
+      return;
     if (watching && paused) return;
     const quick = (watching && fast) || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const last = entries[0];
@@ -314,7 +326,7 @@ function App() {
     const delay = quick ? 60 : detailed ? 1350 : 740;
     const timer = setTimeout(() => void send(-1), delay);
     return () => clearTimeout(timer);
-  }, [game, busy, table, error, screen, send, watching, paused, fast, entries]);
+  }, [game, busy, table, error, screen, dogmaStage, send, watching, paused, fast, entries]);
   async function watchBack() {
     if (!game || !catalog || busy) return;
     working(true);
@@ -337,11 +349,11 @@ function App() {
     [back, prepareEffects],
   );
   useEffect(() => {
-    if (!back?.playing) return;
+    if (!back?.playing || dogmaStage) return;
     const quick = fast || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const timer = setTimeout(() => goTo(back.at + 1, true), quick ? 250 : 1100);
     return () => clearTimeout(timer);
-  }, [back, fast, goTo]);
+  }, [back, dogmaStage, fast, goTo]);
   useEffect(() => {
     if (!back) return;
     const onKey = (event: KeyboardEvent) => {
@@ -405,6 +417,14 @@ function App() {
         ) : (
           <Menu {...shared} game={game} resume={() => open(true)} />
         ))}
+      {catalog && table && shown && dogmaStage && (
+        <DogmaStepper
+          key={dogmaStage.key}
+          stage={dogmaStage}
+          viewer={shown.view.viewer}
+          onClose={() => setDogmaStage(null)}
+        />
+      )}
       {screen === "new" && (
         <NewGame game={game} busy={busy} start={start} close={() => navigate(null)} />
       )}

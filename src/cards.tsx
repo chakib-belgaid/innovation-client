@@ -374,18 +374,16 @@ const shortSetLabels: Record<SetId, string> = {
 };
 
 /** Face-down card showing its public back (age and expansion set) without revealing the card face. */
-export function CardBack({
-  age,
-  set = "base",
-  mini = false,
-}: {
-  age?: number;
-  set?: SetId;
-  mini?: boolean;
-}) {
-  const family: SetId = set in setIcons ? set : "base";
-  const Icon = setIcons[family];
-  const label = age !== undefined ? `Face-down Age ${age} ${promptName(family)} card` : "Face-down card";
+export function CardBack({ age, set, mini = false }: { age?: number; set?: SetId; mini?: boolean }) {
+  const family: SetId | undefined =
+    set && set in setIcons ? set : age !== undefined ? "base" : undefined;
+  const Icon = family ? setIcons[family] : undefined;
+  const label =
+    age !== undefined && family
+      ? `Face-down Age ${age} ${promptName(family)} card`
+      : age !== undefined
+        ? `Face-down Age ${age} card`
+        : "Face-down card";
   return (
     <span
       className={mini ? "card-back-mini" : "card-back-face"}
@@ -399,12 +397,18 @@ export function CardBack({
         <b className="card-back-age">{age ?? "?"}</b>
       </span>
       {mini ? (
-        <span className="card-back-mini-set" aria-hidden="true">
-          <Icon />
-          <span>{shortSetLabels[family]}</span>
-        </span>
+        family && Icon ? (
+          <span className="card-back-mini-set" aria-hidden="true">
+            <Icon />
+            <span>{shortSetLabels[family]}</span>
+          </span>
+        ) : (
+          <span className="card-back-mini-set card-back-mini-unknown" aria-hidden="true">
+            ?
+          </span>
+        )
       ) : (
-        <SetBadge set={family} />
+        family && <SetBadge set={family} />
       )}
     </span>
   );

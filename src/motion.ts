@@ -9,12 +9,10 @@ import {
   achievementCount,
   drawnAge,
   pile,
-  promptName,
 } from "./model";
 import {
   type DepartDestination,
   type DogmaStagePlan,
-  type StageCardItem,
   buildDogmaSequence,
   buildMovePlan,
   resolveDepartedDestination,
@@ -84,9 +82,9 @@ const setShortNames: Record<SetId, string> = {
 };
 
 /** Builds a face-down card back element displaying both its public age and expansion set. */
-function createBackElement(age?: number, set: SetId = "base", full = false): HTMLElement {
+function createBackElement(age?: number, set: SetId = "base"): HTMLElement {
   const el = document.createElement("span");
-  el.className = full ? "card-back stage-card-back" : "card-back";
+  el.className = "card-back";
   el.dataset.set = set;
   if (age !== undefined) el.dataset.age = String(age);
   const art = document.createElement("span");
@@ -98,7 +96,7 @@ function createBackElement(age?: number, set: SetId = "base", full = false): HTM
   el.append(art);
   const tag = document.createElement("span");
   tag.className = "card-back-tag";
-  tag.textContent = full ? promptName(set) : setShortNames[set];
+  tag.textContent = setShortNames[set];
   el.append(tag);
   return el;
 }
@@ -405,10 +403,19 @@ function seatSelector(seat: Seat, viewer: Seat, focused?: string) {
     : `.opponent-tabs [data-player="${seat}"]`;
 }
 
+function findDeckAnchor(age?: number, set?: SetId): Element | null {
+  if (age === undefined) return null;
+  if (set) {
+    const exact = document.querySelector(`[data-deck-set="${set}"][data-deck-age="${age}"] strong`);
+    if (exact) return exact;
+  }
+  return document.querySelector(`[data-deck="${age}"] strong`);
+}
+
 function destinationElement(dest: DepartDestination, viewer: Seat, focused?: string): Element | null {
   switch (dest.kind) {
     case "deck":
-      return document.querySelector(`[data-deck="${dest.age}"] strong`);
+      return findDeckAnchor(dest.age);
     case "score": {
       const row = seatSelector(dest.seat, viewer, focused);
       return document.querySelector(`${row} [data-stat="score"]`) ?? document.querySelector(row);
@@ -443,300 +450,97 @@ function destinationElement(dest: DepartDestination, viewer: Seat, focused?: str
   }
 }
 
-let activeStageCleanup: (() => void) | null = null;
-
-function clearActiveStage() {
-  activeStageCleanup?.();
-  activeStageCleanup = null;
-  for (const stale of document.querySelectorAll(".dogma-stage")) stale.remove();
-}
-
-function buildStageCardVisual(item: StageCardItem, previous: Frame, catalog: Catalog): HTMLElement {
-  if (item.id) {
-    const liveFace = document
-      .querySelector<HTMLElement>(`[data-card="${item.id}"] .face`)
-      ?.cloneNode(true) as HTMLElement | undefined;
-    const prevFace = previous.cards.get(item.id)?.face?.cloneNode(true) as HTMLElement | undefined;
-    const cloned = liveFace ?? prevFace;
-    if (cloned) {
-      cloned.classList.add("stage-card-face");
-      return cloned;
-    }
-    const card = catalog.cards[item.id];
-    if (card) {
-      const mini = document.createElement("span");
-      mini.className = "stage-card-synthetic";
-      mini.dataset.color = card.color;
-      mini.dataset.set = card.set ?? "base";
-      const top = document.createElement("span");
-      top.className = "stage-card-synth-top";
-      const ageEl = document.createElement("b");
-      ageEl.textContent = String(card.age ?? card.value);
-      const nameEl = document.createElement("span");
-      nameEl.textContent = card.name;
-      top.append(ageEl, nameEl);
-      const img = document.createElement("img");
-      img.src = `/art/${card.id}.webp`;
-      img.alt = "";
-      const setEl = document.createElement("span");
-      setEl.className = "stage-card-synth-set";
-      setEl.textContent = promptName(card.set ?? "base");
-      mini.append(top, img, setEl);
-      return mini;
-    }
+/** Flies a newly revealed dogma-stepper card in from its matching supply deck. */
+export function flyStageCardFromDeck(targetEl: HTMLElement, sourceAge?: number, set: SetId = "base") {
+  if (reduced() || document.hidden) return;
+  const deckEl = findDeckAnchor(sourceAge, set);
+  const slotRect = targetEl.getBoundingClientRect();
+  if (!deckEl || !slotRect.width || !slotRect.height) return;
+  glint(deckEl);
+  const from = deckEl.getBoundingClientRect();
+  const ghost = targetEl.cloneNode(true) as HTMLElement;
+  ghost.classList.add("flying");
+  const dx = from.left + from.width / 2 - (slotRect.left + slotRect.width / 2);
+  const dy = from.top + from.height / 2 - (slotRect.top + slotRect.height / 2);
+  Object.assign(ghost.style, {
+    left: `${slotRect.left}px`,
+    top: `${slotRect.top}px`,
+    width: `${slotRect.width}px`,
+    height: `${slotRect.height}px`,
+  });
+  if (targetEl.classList.contains("face")) {
+    ghost.style.setProperty("--edge", getComputedStyle(targetEl).getPropertyValue("--edge"));
   }
-  return createBackElement(item.age, item.set, true);
-}
-
-/**
- * Displays a centered main-screen Dogma Stage for multi-draw and draw-then-discard dogmas:
- * draws fly in sequentially from their supply decks, discards/returns follow after draws finish,
- * and the stage holds for 500ms after the final card before dismissing.
- */
-function showDogmaStage(
-  stage: DogmaStagePlan,
-  previous: Frame,
-  end: Game["view"],
-  catalog: Catalog,
-  focused?: string,
-) {
-  clearActiveStage();
-  for (const stale of document.querySelectorAll(".dogma-banner")) stale.remove();
-
-  const timers: number[] = [];
-  const schedule = (fn: () => void, ms: number) => {
-    const id = window.setTimeout(fn, ms);
-    timers.push(id);
-  };
-
-  const root = document.createElement("div");
-  root.className = "dogma-stage";
-  root.setAttribute("aria-hidden", "true");
-  root.inert = true;
-  root.dataset.phase = stage.draws.length > 0 ? "draw" : "discard";
-  root.dataset.holdMs = String(stage.holdMs);
-
-  const playfieldRect = document.querySelector(".playfield")?.getBoundingClientRect();
-  if (playfieldRect && playfieldRect.width > 0) {
-    root.style.left = `${Math.round(playfieldRect.left + playfieldRect.width / 2)}px`;
-    root.style.top = `${Math.round(playfieldRect.top + playfieldRect.height * 0.44)}px`;
-  }
-
-  const header = document.createElement("div");
-  header.className = "dogma-stage-head";
-  if (stage.cardId && catalog.cards[stage.cardId]) {
-    const thumb = document.createElement("img");
-    thumb.src = `/art/${stage.cardId}.webp`;
-    thumb.alt = "";
-    header.append(thumb);
-  }
-  const titleWrap = document.createElement("div");
-  titleWrap.className = "dogma-stage-title";
-  const headline = document.createElement("strong");
-  headline.textContent = stage.headline;
-  const phaseBadge = document.createElement("span");
-  phaseBadge.className = "dogma-stage-phase";
-  phaseBadge.textContent = stage.draws.length > 0 ? "Drawing cards…" : "Discarding / Returning…";
-  titleWrap.append(headline, phaseBadge);
-  header.append(titleWrap);
-  root.append(header);
-
-  const buildRow = (items: StageCardItem[], kind: "draw" | "discard") => {
-    const section = document.createElement("div");
-    section.className = "dogma-stage-section";
-    section.dataset.kind = kind;
-    const label = document.createElement("div");
-    label.className = "dogma-stage-section-label";
-    label.textContent =
-      kind === "draw" ? `Drawn (${items.length})` : `Discarded / Returned (${items.length})`;
-    const row = document.createElement("div");
-    row.className = "dogma-stage-row";
-    const slots: { slot: HTMLElement; item: StageCardItem; cardEl: HTMLElement }[] = [];
-    for (const item of items) {
-      const slot = document.createElement("div");
-      slot.className = "dogma-stage-slot";
-      slot.dataset.kind = kind;
-      if (item.id) slot.dataset.card = item.id;
-      if (item.age !== undefined) slot.dataset.age = String(item.age);
-      slot.dataset.set = item.set;
-      const cardEl = buildStageCardVisual(item, previous, catalog);
-      const pill = document.createElement("span");
-      pill.className = "dogma-stage-pill";
-      pill.dataset.kind = kind;
-      pill.textContent = item.actionLabel;
-      slot.append(cardEl, pill);
-      row.append(slot);
-      slots.push({ slot, item, cardEl });
-    }
-    section.append(label, row);
-    root.append(section);
-    return { section, slots };
-  };
-
-  const drawRow = stage.draws.length > 0 ? buildRow(stage.draws, "draw") : null;
-  const discardRow = stage.discards.length > 0 ? buildRow(stage.discards, "discard") : null;
-  if (discardRow && drawRow) {
-    discardRow.section.dataset.pending = "true";
-  }
-
-  document.body.append(root);
-  root.animate(
+  temporary(
+    ghost,
     [
-      { opacity: 0, transform: "translate(-50%, -46%) scale(0.94)" },
-      { opacity: 1, transform: "translate(-50%, -50%) scale(1)" },
+      { transform: `translate(${dx}px,${dy}px) scale(0.32) rotate(-8deg)`, opacity: 0.55 },
+      {
+        transform: `translate(${dx * 0.42}px,${dy * 0.42 - 24}px) scale(0.95) rotate(3deg)`,
+        opacity: 1,
+        offset: 0.55,
+      },
+      { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
     ],
-    { duration: 220, easing: "cubic-bezier(.22,.68,.26,1)", fill: "forwards" },
+    { duration: 360, easing: "cubic-bezier(.22,.68,.26,1)" },
   );
-
-  const deckForAge = (age?: number) =>
-    age !== undefined ? document.querySelector(`[data-deck="${age}"] strong`) : null;
-
-  const drawStepMs = 320;
-  const drawFlightMs = 360;
-  const discardStepMs = 280;
-  const discardFlightMs = 420;
-  let timelineCursor = 120;
-
-  // Phase 1: sequential draws coming from the supply decks onto the main screen one after another.
-  if (drawRow) {
-    for (let i = 0; i < drawRow.slots.length; i++) {
-      const { slot, item, cardEl } = drawRow.slots[i];
-      const launchAt = timelineCursor + i * drawStepMs;
-      schedule(() => {
-        if (!root.isConnected) return;
-        const deckEl = deckForAge(item.sourceAge ?? item.age);
-        const slotRect = cardEl.getBoundingClientRect();
-        if (deckEl && slotRect.width > 0 && slotRect.height > 0) {
-          glint(deckEl);
-          const from = deckEl.getBoundingClientRect();
-          const ghost = cardEl.cloneNode(true) as HTMLElement;
-          ghost.classList.add("flying");
-          const dx = from.left + from.width / 2 - (slotRect.left + slotRect.width / 2);
-          const dy = from.top + from.height / 2 - (slotRect.top + slotRect.height / 2);
-          Object.assign(ghost.style, {
-            left: `${slotRect.left}px`,
-            top: `${slotRect.top}px`,
-            width: `${slotRect.width}px`,
-            height: `${slotRect.height}px`,
-          });
-          temporary(
-            ghost,
-            [
-              { transform: `translate(${dx}px,${dy}px) scale(0.32) rotate(-8deg)`, opacity: 0.55 },
-              {
-                transform: `translate(${dx * 0.42}px,${dy * 0.42 - 24}px) scale(0.95) rotate(3deg)`,
-                opacity: 1,
-                offset: 0.55,
-              },
-              { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
-            ],
-            { duration: drawFlightMs, easing: "cubic-bezier(.22,.68,.26,1)" },
-          );
-        }
-        cue("draw");
-        schedule(
-          () => {
-            if (!root.isConnected) return;
-            slot.dataset.arrived = "true";
-          },
-          Math.max(80, drawFlightMs - 70),
-        );
-      }, launchAt);
-    }
-    timelineCursor += (drawRow.slots.length - 1) * drawStepMs + drawFlightMs;
-  }
-
-  // Phase 2: sequential discards / returns play AFTER all draws have landed.
-  if (discardRow) {
-    const discardStart = drawRow ? timelineCursor + 200 : timelineCursor;
-    schedule(() => {
-      if (!root.isConnected) return;
-      root.dataset.phase = "discard";
-      phaseBadge.textContent = "Discarding / Returning…";
-      delete discardRow.section.dataset.pending;
-    }, discardStart);
-
-    for (let j = 0; j < discardRow.slots.length; j++) {
-      const { slot, item, cardEl } = discardRow.slots[j];
-      const launchAt = discardStart + 60 + j * discardStepMs;
-      schedule(() => {
-        if (!root.isConnected) return;
-        slot.dataset.arrived = "true";
-        const destEl = item.dest ? destinationElement(item.dest, end.viewer, focused) : null;
-        const destRect = destEl?.getBoundingClientRect() ?? null;
-        const slotRect = cardEl.getBoundingClientRect();
-        if (slotRect.width > 0 && slotRect.height > 0) {
-          schedule(() => {
-            if (!root.isConnected) return;
-            slot.dataset.swept = "true";
-            const ghost = cardEl.cloneNode(true) as HTMLElement;
-            ghost.classList.add("flying");
-            Object.assign(ghost.style, {
-              left: `${slotRect.left}px`,
-              top: `${slotRect.top}px`,
-              width: `${slotRect.width}px`,
-              height: `${slotRect.height}px`,
-            });
-            if (destRect) {
-              const dx = destRect.left + destRect.width / 2 - (slotRect.left + slotRect.width / 2);
-              const dy = destRect.top + destRect.height / 2 - (slotRect.top + slotRect.height / 2);
-              temporary(
-                ghost,
-                [
-                  { transform: "translate(0,0) scale(1)", opacity: 0.95 },
-                  { transform: `translate(${dx}px,${dy}px) scale(0.32) rotate(7deg)`, opacity: 0 },
-                ],
-                { duration: discardFlightMs, easing: "cubic-bezier(.22,.68,.26,1)" },
-              );
-              if (destEl) glint(destEl, Math.round(discardFlightMs * 0.65));
-            } else {
-              temporary(
-                ghost,
-                [
-                  { transform: "translate(0,0) scale(1)", opacity: 0.95 },
-                  { transform: "translate(0,-42px) scale(0.75) rotate(6deg)", opacity: 0 },
-                ],
-                { duration: discardFlightMs, easing: "ease-out" },
-              );
-            }
-          }, 150);
-        }
-      }, launchAt);
-    }
-    timelineCursor =
-      discardStart + 60 + (discardRow.slots.length - 1) * discardStepMs + 150 + discardFlightMs;
-  }
-
-  // Phase 3: hold for 500ms after the dogma completes, then smoothly discard the stage screen.
-  schedule(() => {
-    if (!root.isConnected) return;
-    root.dataset.phase = "hold";
-    phaseBadge.textContent = "Complete";
-  }, timelineCursor);
-
-  schedule(() => {
-    if (!root.isConnected) return;
-    const out = root.animate(
-      [
-        { opacity: 1, transform: "translate(-50%, -50%) scale(1)" },
-        { opacity: 0, transform: "translate(-50%, -53%) scale(0.95)" },
-      ],
-      { duration: 260, easing: "ease-in", fill: "forwards" },
-    );
-    out.onfinish = out.oncancel = () => {
-      root.remove();
-      if (activeStageCleanup === cleanup) activeStageCleanup = null;
-    };
-  }, timelineCursor + stage.holdMs);
-
-  const cleanup = () => {
-    for (const id of timers) window.clearTimeout(id);
-    root.remove();
-  };
-  activeStageCleanup = cleanup;
 }
 
-function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
+/** Flies a discarded or returned dogma-stepper card from the stage toward its destination. */
+export function flyStageCardToDest(
+  sourceEl: HTMLElement,
+  dest: DepartDestination | undefined,
+  viewer: Seat,
+) {
+  if (reduced() || document.hidden) return;
+  const slotRect = sourceEl.getBoundingClientRect();
+  if (!slotRect.width || !slotRect.height) return;
+  const focused = document.querySelector<HTMLElement>(".opponent")?.dataset.player;
+  const destEl = dest ? destinationElement(dest, viewer, focused) : null;
+  const destRect = destEl?.getBoundingClientRect() ?? null;
+  const ghost = sourceEl.cloneNode(true) as HTMLElement;
+  ghost.classList.add("flying");
+  Object.assign(ghost.style, {
+    left: `${slotRect.left}px`,
+    top: `${slotRect.top}px`,
+    width: `${slotRect.width}px`,
+    height: `${slotRect.height}px`,
+  });
+  if (sourceEl.classList.contains("face")) {
+    ghost.style.setProperty("--edge", getComputedStyle(sourceEl).getPropertyValue("--edge"));
+  }
+  const duration = 420;
+  if (destRect) {
+    const dx = destRect.left + destRect.width / 2 - (slotRect.left + slotRect.width / 2);
+    const dy = destRect.top + destRect.height / 2 - (slotRect.top + slotRect.height / 2);
+    temporary(
+      ghost,
+      [
+        { transform: "translate(0,0) scale(1)", opacity: 0.95 },
+        { transform: `translate(${dx}px,${dy}px) scale(0.32) rotate(7deg)`, opacity: 0 },
+      ],
+      { duration, easing: "cubic-bezier(.22,.68,.26,1)" },
+    );
+    if (destEl) glint(destEl, Math.round(duration * 0.65));
+  } else {
+    temporary(
+      ghost,
+      [
+        { transform: "translate(0,0) scale(1)", opacity: 0.95 },
+        { transform: "translate(0,-42px) scale(0.75) rotate(6deg)", opacity: 0 },
+      ],
+      { duration, easing: "ease-out" },
+    );
+  }
+}
+
+function showMove(
+  previous: Frame,
+  next: Game,
+  entry: Entry,
+  catalog: Catalog,
+  onStage?: (stage: DogmaStagePlan | null) => void,
+) {
   const start = previous.game.view,
     end = next.view;
   const actor = entry.seat;
@@ -762,11 +566,12 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
   if (reduced() || document.hidden) return;
 
   const focused = document.querySelector<HTMLElement>(".opponent")?.dataset.player;
-  const stage = buildDogmaSequence(start, end, entry, catalog, plan);
+  const stage = onStage ? buildDogmaSequence(start, end, entry, catalog, plan) : null;
   if (stage) {
-    showDogmaStage(stage, previous, end, catalog, focused);
+    for (const stale of document.querySelectorAll(".dogma-banner")) stale.remove();
+    onStage?.(stage);
   } else {
-    clearActiveStage();
+    onStage?.(null);
     if (choreographed) {
       showDogmaBanner(entry, catalog);
     }
@@ -780,12 +585,11 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
   // Highlight every age deck that lost or gained cards.
   const drawnPool: number[] = [];
   for (const item of plan.drawnAges) {
-    const deckEl = document.querySelector(`[data-deck="${item.age}"] strong`);
+    const deckEl = findDeckAnchor(item.age);
     if (deckEl) glint(deckEl);
     for (let i = 0; i < Math.min(item.count, 4); i++) drawnPool.push(item.age);
   }
-  const deckForAge = (age?: number) =>
-    age !== undefined ? document.querySelector(`[data-deck="${age}"] strong`) : null;
+  const deckForAge = (age?: number, set?: SetId) => findDeckAnchor(age, set);
   const primaryDeck = deckForAge(draw);
   const takeDrawnAge = () => drawnPool.shift() ?? draw;
 
@@ -850,8 +654,8 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
       const backs = pile(end, "hand", seat).backs ?? [];
       for (let i = 0; i < flights; i++) {
         const ageForFlight = takeDrawnAge();
-        const deckEl = deckForAge(ageForFlight) ?? primaryDeck;
         const matchedBack = backs.find((b) => b.age === ageForFlight);
+        const deckEl = deckForAge(ageForFlight, matchedBack?.set) ?? primaryDeck;
         const delay = nextDelay();
         fly(deckEl.getBoundingClientRect(), dest, {
           back: true,
@@ -903,10 +707,11 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
         glint(target, 280);
         continue;
       }
-      const cardAge = catalog.cards[id]?.age ?? catalog.cards[id]?.value;
+      const cardMeta = catalog.cards[id];
+      const cardAge = cardMeta?.age ?? cardMeta?.value;
       const matchingDeck =
         area === "hand"
-          ? (deckForAge(cardAge) ?? deckForAge(takeDrawnAge()) ?? primaryDeck)
+          ? (deckForAge(cardAge, cardMeta?.set) ?? deckForAge(takeDrawnAge()) ?? primaryDeck)
           : (deckForAge(takeDrawnAge()) ?? primaryDeck);
       const source =
         old?.box ?? (area === focused && meld ? botHand : matchingDeck)?.getBoundingClientRect();
@@ -1028,8 +833,15 @@ function showMove(previous: Frame, next: Game, entry: Entry, catalog: Catalog) {
   if (newTurn) glint(document.querySelector(".turn small"));
 }
 
-export function useMoveEffects(game: Game | null, entries: Entry[], catalog: Catalog | null) {
+export function useMoveEffects(
+  game: Game | null,
+  entries: Entry[],
+  catalog: Catalog | null,
+  onStage?: (stage: DogmaStagePlan | null) => void,
+) {
   const frame = useRef<Frame | null>(null);
+  const stageHandler = useRef(onStage);
+  stageHandler.current = onStage;
   useLayoutEffect(() => {
     const prior = frame.current;
     frame.current = null;
@@ -1041,7 +853,7 @@ export function useMoveEffects(game: Game | null, entries: Entry[], catalog: Cat
       entries[0] &&
       document.querySelector(".table")
     ) {
-      showMove(prior, game, entries[0], catalog);
+      showMove(prior, game, entries[0], catalog, stageHandler.current);
     }
   }, [game, entries, catalog]);
   return useCallback((before: Game) => {

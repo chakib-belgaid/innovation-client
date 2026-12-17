@@ -642,7 +642,7 @@ test("Achievements modal shows live progress for Base and expansion special achi
   await expect(world.locator(".special-progress .num-target")).toHaveText("12");
 });
 
-test("face-down mini cards show age and expansion type, and multi-draw dogmas stage sequentially then dismiss after 500ms", async ({
+test("face-down cards show age and set, supply decks separate Base from extensions, and multi-step dogmas support manual stepping plus Auto toggle", async ({
   page,
   request,
 }) => {
@@ -663,7 +663,7 @@ test("face-down mini cards show age and expansion type, and multi-draw dogmas st
   const returnedCard =
     cards.find((c) => c.id !== alchemy.id && c.id !== drawnA.id && c.id !== drawnB.id) ?? cards[3];
 
-  before.extensions = ["echoes", "unseen"];
+  before.extensions = ["echoes", "unseen", "figures"];
   before.view.piles = before.view.piles.filter(
     (p) =>
       !(
@@ -674,6 +674,12 @@ test("face-down mini cards show age and expansion type, and multi-draw dogmas st
       !(p.zone === "board" && p.seat === "you" && p.key === alchemy.color),
   );
   before.view.piles.push(
+    { zone: "echoesDeck", key: "1", count: 6, attrs: {} },
+    { zone: "echoesDeck", key: "3", count: 4, attrs: {} },
+    { zone: "unseenDeck", key: "2", count: 5, attrs: {} },
+    { zone: "figuresDeck", key: "0", count: 15, attrs: {} },
+    { zone: "figuresDeck", key: "1", count: 3, attrs: {} },
+    { zone: "figuresDeck", key: "3", count: 2, attrs: {} },
     {
       zone: "board",
       seat: "you",
@@ -714,7 +720,10 @@ test("face-down mini cards show age and expansion type, and multi-draw dogmas st
       attrs: {},
     },
   );
-  before.legalActions = [{ type: "dogma", color: alchemy.color, card: alchemy.id }];
+  before.legalActions = [
+    { type: "dogma", color: alchemy.color, card: alchemy.id },
+    { type: "draw", age: 3 },
+  ];
 
   const after = structuredClone(before);
   after.streamSeq = before.streamSeq + 1;
@@ -754,20 +763,78 @@ test("face-down mini cards show age and expansion type, and multi-draw dogmas st
   await expect(botSafeMini.locator(".card-back-age")).toHaveText("3");
   await expect(botSafeMini.locator(".card-back-mini-set")).toHaveText("Uns");
 
-  // 2. Bold color-coded player stat numbers are present.
+  // 2. Supply decks render separate Base and per-extension rows with independent counts and next-draw highlight.
+  await expect(page.locator('.decks .deck-row[data-set="base"]')).toBeVisible();
+  await expect(page.locator('.decks .deck-row[data-set="echoes"]')).toBeVisible();
+  await expect(page.locator('.decks .deck-row[data-set="unseen"]')).toBeVisible();
+  await expect(page.locator('.decks .deck-row[data-set="figures"]')).toBeVisible();
+  await expect(page.locator('[data-deck-set="echoes"][data-deck-age="1"]')).toContainText("×6");
+  await expect(page.locator('[data-deck-set="unseen"][data-deck-age="2"]')).toContainText("×5");
+  await expect(page.locator('[data-deck-set="figures"][data-deck-age="0"]')).toContainText("×15");
+  await expect(page.locator('[data-deck-set="base"][data-deck-age="3"]')).toHaveAttribute(
+    "data-next-draw",
+    "true",
+  );
+  await expect(page.locator('[data-deck-set="echoes"][data-deck-age="3"]')).toHaveAttribute(
+    "data-next-draw",
+    "true",
+  );
+  await expect(page.locator('[data-deck-set="figures"][data-deck-age="3"]')).not.toHaveAttribute(
+    "data-next-draw",
+    "true",
+  );
+
+  // 3. Bold color-coded player stat numbers are present.
   await expect(page.locator('.player[data-player="you"] .stat-score-num')).toBeVisible();
   await expect(page.locator('.player[data-player="you"] .stat-trophy-num')).toBeVisible();
 
-  // 3. Triggering the multi-draw + return dogma opens the centered Dogma Stage with 500ms hold,
-  // draws first then discards, and auto-dismisses cleanly.
+  // 4. Multi-draw + return dogma opens in MANUAL mode by default so the user controls stepping and closing.
   await page.locator(`.player[data-player="you"] .stack[data-color="${alchemy.color}"]`).click();
   await page.getByRole("button", { name: "Activate dogma" }).click();
 
   const stage = page.locator(".dogma-stage");
   await expect(stage).toBeVisible();
+  await expect(stage).toHaveAttribute("data-mode", "manual");
   await expect(stage).toHaveAttribute("data-hold-ms", "500");
-  await expect(stage.locator('.dogma-stage-slot[data-kind="draw"]')).toHaveCount(2);
-  await expect(stage.locator('.dogma-stage-slot[data-kind="discard"]')).toHaveCount(1);
-  // Wait for stage to complete sequence + 500ms hold and dismiss itself.
+  await expect(stage.locator(".dogma-stage-step-count")).toHaveText("Step 1/3");
+  await expect(stage.locator('.dogma-stage-slot[data-arrived="true"]')).toHaveCount(1);
+
+  // Stays open at Step 1/3 without auto-advancing or auto-closing in manual mode.
+  await page.waitForTimeout(700);
+  await expect(stage).toBeVisible();
+  await expect(stage.locator(".dogma-stage-step-count")).toHaveText("Step 1/3");
+
+  // Step 2: advance to second draw.
+  await stage.getByRole("button", { name: "Next step" }).click();
+  await expect(stage.locator(".dogma-stage-step-count")).toHaveText("Step 2/3");
+  await expect(stage.locator('.dogma-stage-slot[data-arrived="true"]')).toHaveCount(2);
+
+  // Step 3: advance to discard/return phase -> Complete, still stays open until user clicks Done.
+  await stage.getByRole("button", { name: "Next: Discard" }).click();
+  await expect(stage.locator(".dogma-stage-step-count")).toHaveText("Step 3/3");
+  await expect(stage).toHaveAttribute("data-phase", "hold");
+  await page.waitForTimeout(700);
+  await expect(stage).toBeVisible();
+
+  // User decides when to close.
+  await stage.getByRole("button", { name: "Done" }).click();
+  await expect(stage).toHaveCount(0);
+
+  // 5. Toggling Auto switch ON persists preference and auto-advances + auto-closes after 500ms.
+  await page.reload();
+  await page.locator(`.player[data-player="you"] .stack[data-color="${alchemy.color}"]`).click();
+  await page.getByRole("button", { name: "Activate dogma" }).click();
+  await expect(stage).toBeVisible();
+  const autoSwitch = stage.getByRole("switch", { name: "Auto" });
+  await expect(autoSwitch).not.toBeChecked();
+  await autoSwitch.click();
+  await expect(autoSwitch).toBeChecked();
+  await expect(stage).toHaveAttribute("data-mode", "auto");
+  expect(await page.evaluate(() => localStorage.getItem("innovation.dogmaAutoStep"))).toBe("on");
   await expect(stage).toHaveCount(0, { timeout: 6000 });
+
+  // 6. Multi-extension Supply Decks do not cause horizontal overflow on 390px mobile screens.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

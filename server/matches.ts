@@ -25,6 +25,7 @@ import {
   type Seat,
   type SeatActionCounts,
   type SeatSummary,
+  type SetId,
   type Snapshot,
   seatOrder,
   yourPoints,
@@ -763,6 +764,114 @@ export function matches(
     return game;
   }
 
+  const publicBackZones = new Set(["hand", "score", "forecast", "safe"]);
+  type BackMeta = { age: number; set: SetId };
+  const backsCache = new Map<string, Map<string, BackMeta[]>>();
+  const hasCatalogCards = Object.keys(catalog.cards ?? {}).length > 0;
+
+  function clearMatchBacks(matchId: string) {
+    const prefix = `${matchId}:`;
+    for (const k of backsCache.keys()) {
+      if (k.startsWith(prefix)) backsCache.delete(k);
+    }
+  }
+
+  function extractSeatBacks(seatSnap: Snapshot, seat: Seat): Map<string, BackMeta[]> {
+    const byZone = new Map<string, BackMeta[]>();
+    for (const p of seatSnap.view.piles) {
+      if (p.seat !== seat || !publicBackZones.has(p.zone) || p.count <= 0) continue;
+      if (p.backs && p.backs.length === p.count) {
+        byZone.set(
+          p.zone,
+          [...p.backs].sort((a, b) => a.age - b.age || a.set.localeCompare(b.set)),
+        );
+      } else if (p.cards && p.cards.length === p.count) {
+        const mapped: BackMeta[] = [];
+        let allResolved = true;
+        for (const id of p.cards) {
+          const card = catalog.cards[id];
+          if (!card) {
+            allResolved = false;
+            break;
+          }
+          mapped.push({ age: card.age ?? card.value, set: card.set ?? "base" });
+        }
+        if (allResolved) {
+          mapped.sort((a, b) => a.age - b.age || a.set.localeCompare(b.set));
+          byZone.set(p.zone, mapped);
+        }
+      }
+    }
+    return byZone;
+  }
+
+  /**
+   * Populates public card-back metadata ({ age, set }) on hidden seat piles (hand, score,
+   * forecast, safe) whenever the engine omits `backs`, without ever leaking card identities or order.
+   */
+  async function enrichPublicBacks(match: MatchRow, snapshot: Snapshot): Promise<Snapshot> {
+    if (!hasCatalogCards) return snapshot;
+    const neededSeats = new Set<Seat>();
+    for (const p of snapshot.view.piles) {
+      if (
+        p.seat &&
+        publicBackZones.has(p.zone) &&
+        p.count > 0 &&
+        !p.cards?.length &&
+        (!p.backs || p.backs.length !== p.count)
+      ) {
+        neededSeats.add(p.seat);
+      }
+    }
+    if (!neededSeats.size) return snapshot;
+
+    const tokens = JSON.parse(match.tokens) as Partial<Record<Seat, string>>;
+    const resolvedBySeat = new Map<Seat, Map<string, BackMeta[]>>();
+    await Promise.all(
+      [...neededSeats].map(async (seat) => {
+        const cacheKey = `${match.matchId}:${snapshot.version}:${seat}`;
+        const cached = backsCache.get(cacheKey);
+        if (cached) {
+          resolvedBySeat.set(seat, cached);
+          return;
+        }
+        const seatToken = tokens[seat];
+        if (!seatToken) return;
+        try {
+          const seatSnap = await engine<Snapshot>(`/${match.matchId}`, seatToken);
+          const byZone = extractSeatBacks(seatSnap, seat);
+          if (backsCache.size >= 240) {
+            const oldest = backsCache.keys().next().value;
+            if (oldest) backsCache.delete(oldest);
+          }
+          backsCache.set(cacheKey, byZone);
+          resolvedBySeat.set(seat, byZone);
+        } catch {
+          /* Ignore transient read failures; next read will retry cleanly. */
+        }
+      }),
+    );
+
+    if (!resolvedBySeat.size) return snapshot;
+    let changed = false;
+    const piles = snapshot.view.piles.map((p) => {
+      if (
+        !p.seat ||
+        !publicBackZones.has(p.zone) ||
+        p.count <= 0 ||
+        p.cards?.length ||
+        (p.backs && p.backs.length === p.count)
+      ) {
+        return p;
+      }
+      const backs = resolvedBySeat.get(p.seat)?.get(p.zone);
+      if (!backs || backs.length !== p.count) return p;
+      changed = true;
+      return { ...p, backs };
+    });
+    return changed ? { ...snapshot, view: { ...snapshot.view, piles } } : snapshot;
+  }
+
   /** A host who moves on closes a table shared with friends. A friend who leaves hands the seat to a bot. */
   function leave(key: string) {
     db.run("DELETE FROM watchers WHERE key=?", [key]);
@@ -775,6 +884,7 @@ export function matches(
         (watcherCount.get(player.matchId)?.n ?? 0) > 0;
       if (shared) db.run("UPDATE matches SET closed=1 WHERE matchId=?", [player.matchId]);
       lastChoices.delete(player.matchId);
+      clearMatchBacks(player.matchId);
     } else {
       db.run("UPDATE seats SET kind='bot', owner=NULL WHERE matchId=? AND seat=? AND owner=?", [
         player.matchId,
@@ -856,6 +966,7 @@ export function matches(
       db.run("DELETE FROM watchers WHERE matchId=?", [matchId]);
     })();
     lastChoices.delete(matchId);
+    clearMatchBacks(matchId);
     options.onMutate?.();
     notify(matchId);
   }
@@ -874,14 +985,15 @@ export function matches(
     if (!match || match.closed) return null;
     const tokens = JSON.parse(match.tokens) as Partial<Record<Seat, string>>;
     try {
-      const snapshot = await engine<Snapshot>(`/${matchId}/public`, tokens.you);
+      const raw = await engine<Snapshot>(`/${matchId}/public`, tokens.you);
       let summary: MatchSummary | undefined;
-      if (snapshot.view.status.finished) {
+      if (raw.view.status.finished) {
         // Final scores are revealed to everyone at the end, so the summary uses the host's seat.
         const host = await engine<Snapshot>(`/${matchId}`, tokens.you);
         summary = await finalizeSummary(match, "you", host);
         match = findMatch.get(matchId) ?? match;
       }
+      const snapshot = await enrichPublicBacks(match, raw);
       return decorate(snapshot, null, match, summary);
     } catch (err) {
       if (isStaleEngineError(err)) {
@@ -902,12 +1014,13 @@ export function matches(
     if (!match || match.closed) return null;
     const token = JSON.parse(match.tokens)[player.seat];
     try {
-      const snapshot = await engine<Snapshot>(`/${match.matchId}`, token);
+      const raw = await engine<Snapshot>(`/${match.matchId}`, token);
       let summary: MatchSummary | undefined;
-      if (snapshot.view.status.finished) {
-        summary = await finalizeSummary(match, player.seat, snapshot);
+      if (raw.view.status.finished) {
+        summary = await finalizeSummary(match, player.seat, raw);
         match = findMatch.get(match.matchId) ?? match;
       }
+      const snapshot = await enrichPublicBacks(match, raw);
       return decorate(snapshot, player.seat, match, summary);
     } catch (err) {
       if (isStaleEngineError(err)) {
@@ -1192,7 +1305,9 @@ export function matches(
         : play;
       const { result, updated, summary } = await commit(match, seat, snapshot, index, selected);
       // Bot responses include its private cards. Re-project the match for this player every time.
-      return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated, summary);
+      if (automated) return (await state(key)) as Game;
+      const enriched = await enrichPublicBacks(updated, result);
+      return decorate(enriched, player.seat, updated, summary);
     });
   }
   /**
