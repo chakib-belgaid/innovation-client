@@ -1,7 +1,58 @@
-import { type Action, type Catalog, type Snapshot, board, icons, opponents } from "../src/model";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { type Action, board, type Catalog, icons, opponents, type Snapshot } from "../src/model";
+
+export interface BotChooseContext {
+  extensions?: readonly string[];
+  matchId?: string;
+}
+
+export interface BotChoiceResult {
+  index: number;
+  selected?: string[];
+}
+
+export type BotChooser = (
+  snapshot: Snapshot,
+  catalog: Catalog,
+  context?: BotChooseContext,
+) => Promise<BotChoiceResult> | BotChoiceResult;
+
+export interface BotRuntimeInfo {
+  mode: "neural" | "heuristic";
+  baseModel: string | null;
+  ultimateModel: string | null;
+  reason?: string;
+}
+
+export interface BotHandle {
+  choose: BotChooser;
+  clearMatch(matchId: string): void;
+  close(): Promise<void>;
+  readonly info: BotRuntimeInfo;
+}
+
+interface InnobotAdapterLike {
+  readonly models: { base: string | null; ultimate: string | null };
+  choose(
+    snapshot: { view: unknown; legalActions: readonly unknown[] },
+    opts?: { extensions?: readonly string[]; matchId?: string },
+  ): Promise<{ index: number; selected?: string[]; model: "v1-base" | "v2-ultimate" }>;
+  clearMatch(matchId: string): void;
+  close(): Promise<void>;
+}
+
+interface InnobotModuleLike {
+  createServerBotAdapter?: (opts?: {
+    modelsDir?: string;
+    cardsPath?: string;
+    intraOpNumThreads?: number;
+  }) => Promise<InnobotAdapterLike>;
+}
 
 // Only use the engine's projection for the acting seat, including public icon counts.
-export function choose(s: Snapshot, c: Catalog, random = Math.random) {
+export function choose(s: Snapshot, c: Catalog, random = Math.random): BotChoiceResult {
   const { legalActions: actions, view: v } = s;
   const seat = v.viewer;
   const answer = actions.find((a) => a.type === "answer");
@@ -43,4 +94,89 @@ export function choose(s: Snapshot, c: Catalog, random = Math.random) {
   }
   const weights = actions.map(weight);
   return { index: weights.indexOf(Math.max(...weights)), selected: undefined };
+}
+
+function heuristicHandle(reason: string): BotHandle {
+  return {
+    choose: (snapshot, catalog) => choose(snapshot, catalog),
+    clearMatch: () => {},
+    close: async () => {},
+    info: { mode: "heuristic", baseModel: null, ultimateModel: null, reason },
+  };
+}
+
+/**
+ * Loads the optional `innobot` ONNX neural bot adapter (`v1-base` for base-only matches,
+ * `v2-ultimate` for expansion matches). Falls back cleanly to the built-in heuristic bot
+ * if `INNOBOT_ENABLED=0`, `INNOBOT_DIR` is absent, or ONNX models/runtime are unavailable.
+ */
+export async function loadBotChooser(options?: {
+  root?: string;
+  innobotDir?: string;
+  modelsDir?: string;
+  enabled?: boolean;
+  env?: Readonly<Record<string, string | undefined>>;
+}): Promise<BotHandle> {
+  const env = options?.env ?? process.env;
+  const enabled = options?.enabled ?? env.INNOBOT_ENABLED !== "0";
+  if (!enabled) return heuristicHandle("disabled via INNOBOT_ENABLED=0");
+
+  const innobotDir = resolve(
+    options?.innobotDir ??
+      env.INNOBOT_DIR?.trim() ??
+      resolve(options?.root ?? "../innovation", "../innobot"),
+  );
+  const adapterPath = resolve(innobotDir, "src/adapter.ts");
+  if (!existsSync(adapterPath)) {
+    return heuristicHandle(`adapter not found at ${adapterPath}`);
+  }
+
+  try {
+    const mod = (await import(pathToFileURL(adapterPath).href)) as InnobotModuleLike;
+    if (typeof mod.createServerBotAdapter !== "function") {
+      return heuristicHandle(`createServerBotAdapter missing in ${adapterPath}`);
+    }
+    const modelsDir = resolve(
+      options?.modelsDir ?? env.INNOBOT_MODELS_DIR?.trim() ?? resolve(innobotDir, "models"),
+    );
+    const cardsPath = resolve(innobotDir, "src/data/cards_features.json");
+    const adapter = await mod.createServerBotAdapter({
+      modelsDir,
+      cardsPath,
+      intraOpNumThreads: 1,
+    });
+    let fallbackLogged = false;
+    return {
+      choose: async (snapshot, catalog, context) => {
+        try {
+          const res = await adapter.choose(
+            {
+              view: snapshot.view,
+              legalActions: snapshot.legalActions as readonly unknown[],
+            },
+            context,
+          );
+          return { index: res.index, selected: res.selected };
+        } catch (err) {
+          if (!fallbackLogged) {
+            fallbackLogged = true;
+            console.error(
+              "innobot inference error (falling back to heuristic):",
+              err instanceof Error ? err.message : String(err),
+            );
+          }
+          return choose(snapshot, catalog);
+        }
+      },
+      clearMatch: (matchId) => adapter.clearMatch(matchId),
+      close: () => adapter.close(),
+      info: {
+        mode: "neural",
+        baseModel: adapter.models.base,
+        ultimateModel: adapter.models.ultimate,
+      },
+    };
+  } catch (err) {
+    return heuristicHandle(err instanceof Error ? err.message : String(err));
+  }
 }

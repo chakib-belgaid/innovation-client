@@ -1,4 +1,4 @@
-import { Problem, type matches } from "./matches";
+import { type matches, Problem } from "./matches";
 
 type Options = {
   games: ReturnType<typeof matches>;
@@ -8,6 +8,8 @@ type Options = {
   cookie: string;
   /** The address friends use, when the host publishes one. */
   published?: URL | null;
+  /** Active bot runtime mode reported on /healthz. */
+  botMode?: "neural" | "heuristic";
 };
 const headers = {
   "Cache-Control": "no-store",
@@ -37,15 +39,16 @@ const manifestJson = JSON.stringify({
   ],
 });
 
-export function app({ games, catalogJson, assets, cookie, published }: Options) {
+export function app({ games, catalogJson, assets, cookie, published, botMode }: Options) {
   // Requests must name this machine or the published address, which blocks DNS rebinding.
   const hosts = new Set(["localhost", "127.0.0.1", ...(published ? [published.hostname] : [])]);
   const secure = published?.protocol === "https:" ? "; Secure" : "";
   const sameSite = published?.protocol === "https:" ? "Lax" : "Strict";
+  const healthBody = botMode ? JSON.stringify({ ok: true, bot: botMode }) : '{"ok":true}';
   return async function fetch(req: Request, server: { timeout(req: Request, seconds: number): void }) {
     const { pathname, origin, hostname } = new URL(req.url);
     if (pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
-      return new Response(req.method === "HEAD" ? null : '{"ok":true}', {
+      return new Response(req.method === "HEAD" ? null : healthBody, {
         status: 200,
         headers: { ...headers, "Content-Type": "application/json" },
       });

@@ -3,35 +3,35 @@ import { timingSafeEqual } from "node:crypto";
 import {
   type Action,
   type AdminTable,
+  actingSeat,
+  bonusPoints,
+  type Catalog,
   type ChoiceOutcome,
   type Extension,
   extensions,
-  type Catalog,
-  type Seat,
-  type Play,
   type Game,
   type GameRules,
   type MatchSummary,
+  needsBot,
   type Pile,
+  type Play,
   type Player,
+  parsePrompt,
+  pile,
+  playerName,
+  promptName,
   type Replay,
+  ruleLimits,
+  type Seat,
   type SeatActionCounts,
   type SeatSummary,
   type Snapshot,
-  bonusPoints,
-  needsBot,
-  actingSeat,
-  parsePrompt,
-  playerName,
   seatOrder,
-  pile,
-  promptName,
-  ruleLimits,
   yourPoints,
 } from "../src/model";
-import { choose } from "./bot";
+import { type BotChooser, choose } from "./bot";
 import type { CompletedGameRecord, ReplayBundle } from "./persist";
-import { type PushServiceOptions, createPushService } from "./push";
+import { createPushService, type PushServiceOptions } from "./push";
 
 interface MatchRow {
   matchId: string;
@@ -366,8 +366,10 @@ export function matches(
     onMutate?: () => void;
     onFinished?: (record: CompletedGameRecord) => Promise<void> | void;
     push?: Omit<PushServiceOptions, "publicUrl" | "onMutate">;
+    bot?: { choose: BotChooser; clearMatch?: (matchId: string) => void };
   } = {},
 ) {
+  const chooseBot: BotChooser = options.bot?.choose ?? ((s, c) => choose(s, c));
   const db = new Database(dbPath, { create: true });
   const pushService = createPushService(db, {
     publicUrl: options.publicUrl,
@@ -1148,6 +1150,7 @@ export function matches(
     if (result.view.status.finished) {
       summary = await finalizeSummary(updated, seat, result);
       updated = findMatch.get(match.matchId) as MatchRow;
+      options.bot?.clearMatch?.(match.matchId);
     }
     options.onMutate?.();
     notify(match.matchId);
@@ -1181,7 +1184,12 @@ export function matches(
       const token = JSON.parse(match.tokens)[seat];
       if (!token) throw new Problem("This seat is unavailable.");
       const snapshot = automated ? await engine<Snapshot>(`/${match.matchId}`, token) : human;
-      const { index, selected } = automated ? choose(snapshot, catalog) : play;
+      const { index, selected } = automated
+        ? await chooseBot(snapshot, catalog, {
+            extensions: JSON.parse(match.extensions) as string[],
+            matchId: match.matchId,
+          })
+        : play;
       const { result, updated, summary } = await commit(match, seat, snapshot, index, selected);
       // Bot responses include its private cards. Re-project the match for this player every time.
       return automated ? ((await state(key)) as Game) : decorate(result, player.seat, updated, summary);
@@ -1367,7 +1375,10 @@ export function matches(
         if (host.view.status.finished) throw new Problem("This game is over.", 409);
         const seat = actingSeat(host.view);
         const snapshot = seat === "you" ? host : await engine<Snapshot>(`/${matchId}`, tokens[seat]);
-        const { index, selected } = choose(snapshot, catalog);
+        const { index, selected } = await chooseBot(snapshot, catalog, {
+          extensions: JSON.parse(match.extensions) as string[],
+          matchId,
+        });
         await commit(match, seat, snapshot, index, selected);
       });
       return inspect(matchId);

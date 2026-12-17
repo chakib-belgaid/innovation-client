@@ -1,15 +1,16 @@
 import { mkdirSync } from "node:fs";
-import { resolve, join } from "node:path";
-import { loadRules } from "./rules";
+import { join, resolve } from "node:path";
+import { app } from "./app";
+import { loadBotChooser } from "./bot";
 import { readCatalog } from "./catalog";
 import { matches } from "./matches";
-import { app } from "./app";
 import {
   createPersistence,
   createPostgresBackend,
   resolveCookieName,
   resolveDatabaseUrl,
 } from "./persist";
+import { loadRules } from "./rules";
 
 const root = resolve(process.env.INNOVATION_ROOT ?? "../innovation");
 // Friends can only reach the table through an address the host chose to publish.
@@ -49,11 +50,18 @@ if (!engineUrl) throw Error("No game engine URL available.");
 // The admin dashboard sees every table, so it needs a token nobody can guess.
 const adminToken = process.env.ADMIN_TOKEN?.trim() || undefined;
 if (adminToken && adminToken.length < 16) throw Error("ADMIN_TOKEN must be at least 16 characters.");
+const bot = await loadBotChooser({ root });
+console.log(
+  bot.info.mode === "neural"
+    ? `Neural bot enabled (base=${bot.info.baseModel ? "v1-base" : "none"}, ultimate=${bot.info.ultimateModel ? "v2-ultimate" : "none"})`
+    : `Heuristic bot active (${bot.info.reason ?? "default"})`,
+);
 const games = matches(engineUrl, join(data, "sessions.sqlite"), catalog, {
   publicUrl: published?.origin,
   adminToken,
   onMutate: persist ? () => persist.scheduleSnapshot() : undefined,
   onFinished: persist ? (record) => persist.recordCompletedGame(record) : undefined,
+  bot,
 });
 const catalogJson = JSON.stringify(catalog);
 const cookie = resolveCookieName();
@@ -84,7 +92,7 @@ const server = Bun.serve({
   hostname: process.env.HOST ?? "127.0.0.1",
   port: Number(process.env.PORT ?? 4173),
   maxRequestBodySize: 16384,
-  fetch: app({ games, catalogJson, assets, cookie, published }),
+  fetch: app({ games, catalogJson, assets, cookie, published, botMode: bot.info.mode }),
 });
 console.log(`Innovation is ready at ${server.url}`);
 if (published) console.log(`Invite links use ${published.origin}`);
@@ -98,6 +106,7 @@ function stop() {
         await server.stop(true);
         await games.flush();
         games.close();
+        await bot.close();
         await local?.stop();
         if (persist) {
           const uploaded = await persist.flushSnapshots();
