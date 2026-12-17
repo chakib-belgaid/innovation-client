@@ -6,15 +6,20 @@ import {
   type NotificationPermissionState,
   type TurnNotice,
   announceNative,
+  clearServiceWorkerNotifications,
   formatDocumentTitle,
   isActionableTurn,
+  isIosOutsideStandalone,
   notificationPermission,
+  pushSupported,
   requestDesktopPermission,
   sendDesktopTurnNotification,
   setTurnAlertsEnabled,
   shouldNotifyTurn,
+  syncPushSubscription,
   turnAlertsEnabled,
   turnNoticeContent,
+  unsubscribePush,
 } from "./notify";
 import { cue } from "./sound";
 
@@ -23,6 +28,7 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
   const [permission, setPermission] = useState<NotificationPermissionState>(() =>
     notificationPermission(),
   );
+  const [pushActive, setPushActive] = useState(false);
   const [toast, setToast] = useState<TurnNotice | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const previousTurn = useRef<{ matchId: string; actionable: boolean } | null>(null);
@@ -32,6 +38,7 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
   entriesRef.current = entries;
 
   const actionable = isActionableTurn(game, replay);
+  const matchTag = `innovation-turn-${game.view.matchId}`;
 
   const dismissToast = useCallback(() => {
     setToast(null);
@@ -43,6 +50,21 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
       requestAnimationFrame(() => setLiveAnnouncement(message));
     }
   }, []);
+
+  // Automatically sync/upgrade to Web Push when alerts are on and browser permission is already granted.
+  useEffect(() => {
+    if (replay || game.spectator || !alertsOn || permission !== "granted" || !pushSupported()) {
+      setPushActive(false);
+      return;
+    }
+    let cancelled = false;
+    void syncPushSubscription().then((status) => {
+      if (!cancelled) setPushActive(status === "subscribed");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [alertsOn, permission, replay, game.spectator]);
 
   useEffect(() => {
     document.title = alertsOn ? formatDocumentTitle(game, replay) : "Innovation";
@@ -56,6 +78,7 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
       if (!document.hidden && document.hasFocus()) {
         desktopNotice.current?.close();
         desktopNotice.current = null;
+        void clearServiceWorkerNotifications(matchTag);
       }
     };
     document.addEventListener("visibilitychange", clearDesktop);
@@ -66,15 +89,16 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
       desktopNotice.current?.close();
       desktopNotice.current = null;
     };
-  }, []);
+  }, [matchTag]);
 
   useEffect(() => {
     if (!actionable) {
       desktopNotice.current?.close();
       desktopNotice.current = null;
+      void clearServiceWorkerNotifications(matchTag);
       setToast((current) => (current && current.kind !== "info" ? null : current));
     }
-  }, [actionable]);
+  }, [actionable, matchTag]);
 
   useEffect(() => {
     const prev = previousTurn.current;
@@ -84,7 +108,9 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
 
     const content = turnNoticeContent(game, entriesRef.current[0]);
     desktopNotice.current?.close();
-    desktopNotice.current = sendDesktopTurnNotification(content.title, content.body);
+    desktopNotice.current = sendDesktopTurnNotification(content.title, content.body, {
+      tag: matchTag,
+    });
 
     const chimeTimer = window.setTimeout(() => cue("turn"), 220);
 
@@ -96,7 +122,7 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
     announce(`${content.title}. ${content.body}`);
 
     return () => window.clearTimeout(chimeTimer);
-  }, [game, actionable, replay, alertsOn, announce]);
+  }, [game, actionable, replay, alertsOn, announce, matchTag]);
 
   const toggleAlerts = useCallback(async () => {
     const currentPerm = notificationPermission();
@@ -105,20 +131,29 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
     if (!alertsOn) {
       setTurnAlertsEnabled(true);
       setAlertsOn(true);
-      if (currentPerm === "default") {
-        const nextPerm = await requestDesktopPermission();
-        setPermission(nextPerm);
-        const body =
-          nextPerm === "granted"
-            ? "You’ll get desktop and in-app alerts when it’s your turn."
-            : "In-app turn alerts and tab badge are active.";
-        setToast({ id: nextId.current++, kind: "info", title: "Turn notifications on", body });
-        announce(`Turn notifications on. ${body}`);
+      const nextPerm = currentPerm === "default" ? await requestDesktopPermission() : currentPerm;
+      setPermission(nextPerm);
+      if (nextPerm === "granted") {
+        const pushStatus = await syncPushSubscription();
+        const subscribed = pushStatus === "subscribed";
+        setPushActive(subscribed);
+        const body = subscribed
+          ? "Push notifications are active — you’ll be alerted even when this tab is closed."
+          : isIosOutsideStandalone()
+            ? "Desktop alerts on. Add to Home Screen on iOS for background push notifications."
+            : "You’ll get desktop and in-app alerts when it’s your turn.";
+        setToast({
+          id: nextId.current++,
+          kind: "info",
+          title: subscribed ? "Push notifications on" : "Turn notifications on",
+          body,
+        });
+        announce(`${subscribed ? "Push notifications on" : "Turn notifications on"}. ${body}`);
       } else {
-        const body =
-          currentPerm === "granted"
-            ? "Desktop and in-app turn alerts are active."
-            : "In-app turn alerts and tab badge are active.";
+        setPushActive(false);
+        const body = isIosOutsideStandalone()
+          ? "In-app alerts active. Add to Home Screen on iOS to enable push notifications."
+          : "In-app turn alerts and tab badge are active.";
         setToast({ id: nextId.current++, kind: "info", title: "Turn notifications on", body });
         announce(`Turn notifications on. ${body}`);
       }
@@ -128,28 +163,41 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
     if (currentPerm === "default") {
       const nextPerm = await requestDesktopPermission();
       setPermission(nextPerm);
-      const title =
-        nextPerm === "granted" ? "Desktop notifications enabled" : "Desktop notifications blocked";
-      const body =
-        nextPerm === "granted"
-          ? "You’ll be notified even when this tab is in the background."
-          : "In-app turn alerts and the tab badge stay active.";
-      setToast({ id: nextId.current++, kind: "info", title, body });
-      announce(`${title}. ${body}`);
+      if (nextPerm === "granted") {
+        const pushStatus = await syncPushSubscription();
+        const subscribed = pushStatus === "subscribed";
+        setPushActive(subscribed);
+        const title = subscribed ? "Push notifications enabled" : "Desktop notifications enabled";
+        const body = subscribed
+          ? "You’ll be notified on your turn even when this tab is closed."
+          : "You’ll be notified even when this tab is in the background.";
+        setToast({ id: nextId.current++, kind: "info", title, body });
+        announce(`${title}. ${body}`);
+      } else {
+        setPushActive(false);
+        const title = "Desktop notifications blocked";
+        const body = "In-app turn alerts and the tab badge stay active.";
+        setToast({ id: nextId.current++, kind: "info", title, body });
+        announce(`${title}. ${body}`);
+      }
       return;
     }
 
     setTurnAlertsEnabled(false);
     setAlertsOn(false);
+    setPushActive(false);
     desktopNotice.current?.close();
     desktopNotice.current = null;
+    void clearServiceWorkerNotifications(matchTag);
+    void unsubscribePush();
     setToast(null);
     announce("Turn notifications muted.");
-  }, [alertsOn, announce]);
+  }, [alertsOn, announce, matchTag]);
 
   return {
     alertsOn,
     permission,
+    pushActive,
     toast,
     liveAnnouncement,
     dismissToast,
@@ -160,30 +208,37 @@ export function useTurnNotifications(game: Game, entries: Entry[], replay: boole
 export function TurnAlertToggle({
   alertsOn,
   permission,
+  pushActive = false,
   onToggle,
 }: {
   alertsOn: boolean;
   permission: NotificationPermissionState;
+  pushActive?: boolean;
   onToggle: () => void;
 }) {
+  const pushReady = alertsOn && pushActive && permission === "granted";
   const desktopReady = alertsOn && permission === "granted";
   const needsDesktopGrant = alertsOn && permission === "default";
   const label = !alertsOn
     ? "Turn notifications muted"
-    : desktopReady
-      ? "Turn notifications on (desktop and in-app)"
-      : needsDesktopGrant
-        ? "Enable desktop turn notifications"
-        : "Turn notifications on (in-app)";
+    : pushReady
+      ? "Turn notifications on (push and in-app)"
+      : desktopReady
+        ? "Turn notifications on (desktop and in-app)"
+        : needsDesktopGrant
+          ? "Enable push and desktop turn notifications"
+          : "Turn notifications on (in-app)";
   const title = !alertsOn
     ? "Turn notifications off — click to enable"
-    : desktopReady
-      ? "Turn notifications on (desktop & in-app) — click to mute"
-      : needsDesktopGrant
-        ? "In-app turn alerts on — click to also allow desktop notifications"
-        : permission === "denied"
-          ? "In-app turn alerts on (desktop blocked by browser) — click to mute"
-          : "In-app turn alerts on — click to mute";
+    : pushReady
+      ? "Push & in-app turn notifications on (works when tab is closed) — click to mute"
+      : desktopReady
+        ? "Turn notifications on (desktop & in-app) — click to mute"
+        : needsDesktopGrant
+          ? "In-app turn alerts on — click to enable push & desktop notifications"
+          : permission === "denied"
+            ? "In-app turn alerts on (push/desktop blocked by browser) — click to mute"
+            : "In-app turn alerts on — click to mute";
 
   return (
     <button
@@ -192,7 +247,7 @@ export function TurnAlertToggle({
       aria-label={label}
       title={title}
       aria-pressed={desktopReady || (alertsOn && permission !== "default")}
-      data-alerts={alertsOn ? (desktopReady ? "desktop" : "in-app") : "off"}
+      data-alerts={alertsOn ? (pushReady ? "push" : desktopReady ? "desktop" : "in-app") : "off"}
       onClick={onToggle}
     >
       {!alertsOn ? <BellOff /> : desktopReady ? <BellRing /> : <Bell />}

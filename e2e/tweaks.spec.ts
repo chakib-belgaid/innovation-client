@@ -633,4 +633,141 @@ test("Achievements modal shows live progress for Base and expansion special achi
   // Claimed special achievement keeps its player badge without a progress bar.
   const monument = dialog.locator('.special[data-special="monument"]');
   await expect(monument.locator(".special-progress")).toHaveCount(0);
+  // Bold color-coded current/target numbers are rendered with progress bands.
+  await expect(world.locator(".special-progress")).toHaveAttribute(
+    "data-band",
+    /^(zero|mid|close|ready)$/,
+  );
+  await expect(world.locator(".special-progress .num-current")).toBeVisible();
+  await expect(world.locator(".special-progress .num-target")).toHaveText("12");
+});
+
+test("face-down mini cards show age and expansion type, and multi-draw dogmas stage sequentially then dismiss after 500ms", async ({
+  page,
+  request,
+}) => {
+  const catalog = await (await request.get("/api/catalog")).json();
+  type CardEntry = {
+    id: string;
+    name: string;
+    color: "red" | "yellow" | "green" | "blue" | "purple";
+    age?: number;
+    value: number;
+  };
+  const before = position();
+  const cards = Object.values(catalog.cards as Record<string, CardEntry>);
+  const alchemy = cards.find((c) => c.id === "alchemy") ?? cards[0];
+  const age4Cards = cards.filter((c) => (c.age ?? c.value) === 4 && c.id !== alchemy.id);
+  const drawnA = age4Cards[0] ?? cards[1];
+  const drawnB = age4Cards[1] ?? cards[2];
+  const returnedCard =
+    cards.find((c) => c.id !== alchemy.id && c.id !== drawnA.id && c.id !== drawnB.id) ?? cards[3];
+
+  before.extensions = ["echoes", "unseen"];
+  before.view.piles = before.view.piles.filter(
+    (p) =>
+      !(
+        (p.zone === "hand" || p.zone === "score" || p.zone === "forecast" || p.zone === "safe") &&
+        p.seat === "bot"
+      ) &&
+      !(p.zone === "hand" && p.seat === "you") &&
+      !(p.zone === "board" && p.seat === "you" && p.key === alchemy.color),
+  );
+  before.view.piles.push(
+    {
+      zone: "board",
+      seat: "you",
+      key: alchemy.color,
+      count: 1,
+      cards: [alchemy.id],
+      attrs: { splay: "none" },
+    },
+    {
+      zone: "hand",
+      seat: "you",
+      count: 1,
+      cards: [returnedCard.id],
+      attrs: {},
+    },
+    {
+      zone: "hand",
+      seat: "bot",
+      count: 2,
+      backs: [
+        { age: 2, set: "echoes" },
+        { age: 5, set: "cities" },
+      ],
+      attrs: {},
+    },
+    {
+      zone: "score",
+      seat: "bot",
+      count: 1,
+      backs: [{ age: 4, set: "artifacts" }],
+      attrs: {},
+    },
+    {
+      zone: "safe",
+      seat: "bot",
+      count: 1,
+      backs: [{ age: 3, set: "unseen" }],
+      attrs: {},
+    },
+  );
+  before.legalActions = [{ type: "dogma", color: alchemy.color, card: alchemy.id }];
+
+  const after = structuredClone(before);
+  after.streamSeq = before.streamSeq + 1;
+  after.history = [`You activated ${alchemy.name}.`, ...before.history];
+  after.view.piles = after.view.piles.map((p) => {
+    if (p.zone === "hand" && p.seat === "you") {
+      return { ...p, count: 2, cards: [drawnA.id, drawnB.id] };
+    }
+    if (p.zone === "deck" && p.key === String(drawnA.age ?? drawnA.value)) {
+      return { ...p, count: Math.max(0, p.count - 2) };
+    }
+    if (p.zone === "deck" && p.key === String(returnedCard.age ?? returnedCard.value)) {
+      return { ...p, count: p.count + 1 };
+    }
+    return p;
+  });
+
+  await page.route("**/api/game", (route) => route.fulfill({ json: before }));
+  await page.route("**/api/move", (route) => route.fulfill({ json: after }));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/#play");
+
+  // 1. Face-down mini cards in opponent Hand, Score, and Safe show BOTH age and expansion set label.
+  const botHandCards = page.locator(".opponent-hand-backs .card-back-mini");
+  await expect(botHandCards).toHaveCount(2);
+  await expect(botHandCards.nth(0).locator(".card-back-age")).toHaveText("2");
+  await expect(botHandCards.nth(0).locator(".card-back-mini-set")).toHaveText("Ech");
+  await expect(botHandCards.nth(1).locator(".card-back-age")).toHaveText("5");
+  await expect(botHandCards.nth(1).locator(".card-back-mini-set")).toHaveText("Cit");
+
+  const botScoreMini = page.locator(".opponent-score-backs .card-back-mini").first();
+  await expect(botScoreMini.locator(".card-back-age")).toHaveText("4");
+  await expect(botScoreMini.locator(".card-back-mini-set")).toHaveText("Art");
+
+  const botSafeMini = page.locator(".opponent-safe-backs .card-back-mini").first();
+  await expect(botSafeMini.locator(".card-back-age")).toHaveText("3");
+  await expect(botSafeMini.locator(".card-back-mini-set")).toHaveText("Uns");
+
+  // 2. Bold color-coded player stat numbers are present.
+  await expect(page.locator('.player[data-player="you"] .stat-score-num')).toBeVisible();
+  await expect(page.locator('.player[data-player="you"] .stat-trophy-num')).toBeVisible();
+
+  // 3. Triggering the multi-draw + return dogma opens the centered Dogma Stage with 500ms hold,
+  // draws first then discards, and auto-dismisses cleanly.
+  await page.locator(`.player[data-player="you"] .stack[data-color="${alchemy.color}"]`).click();
+  await page.getByRole("button", { name: "Activate dogma" }).click();
+
+  const stage = page.locator(".dogma-stage");
+  await expect(stage).toBeVisible();
+  await expect(stage).toHaveAttribute("data-hold-ms", "500");
+  await expect(stage.locator('.dogma-stage-slot[data-kind="draw"]')).toHaveCount(2);
+  await expect(stage.locator('.dogma-stage-slot[data-kind="discard"]')).toHaveCount(1);
+  // Wait for stage to complete sequence + 500ms hold and dismiss itself.
+  await expect(stage).toHaveCount(0, { timeout: 6000 });
 });

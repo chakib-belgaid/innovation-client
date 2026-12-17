@@ -364,6 +364,15 @@ export function Face({
   );
 }
 
+const shortSetLabels: Record<SetId, string> = {
+  base: "Base",
+  unseen: "Uns",
+  echoes: "Ech",
+  cities: "Cit",
+  artifacts: "Art",
+  figures: "Fig",
+};
+
 /** Face-down card showing its public back (age and expansion set) without revealing the card face. */
 export function CardBack({
   age,
@@ -375,6 +384,7 @@ export function CardBack({
   mini?: boolean;
 }) {
   const family: SetId = set in setIcons ? set : "base";
+  const Icon = setIcons[family];
   const label = age !== undefined ? `Face-down Age ${age} ${promptName(family)} card` : "Face-down card";
   return (
     <span
@@ -388,7 +398,14 @@ export function CardBack({
       <span className="card-back-art">
         <b className="card-back-age">{age ?? "?"}</b>
       </span>
-      {!mini && <SetBadge set={family} />}
+      {mini ? (
+        <span className="card-back-mini-set" aria-hidden="true">
+          <Icon />
+          <span>{shortSetLabels[family]}</span>
+        </span>
+      ) : (
+        <SetBadge set={family} />
+      )}
     </span>
   );
 }

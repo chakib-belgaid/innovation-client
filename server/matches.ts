@@ -31,6 +31,7 @@ import {
 } from "../src/model";
 import { choose } from "./bot";
 import type { CompletedGameRecord, ReplayBundle } from "./persist";
+import { type PushServiceOptions, createPushService } from "./push";
 
 interface MatchRow {
   matchId: string;
@@ -364,9 +365,15 @@ export function matches(
     adminToken?: string;
     onMutate?: () => void;
     onFinished?: (record: CompletedGameRecord) => Promise<void> | void;
+    push?: Omit<PushServiceOptions, "publicUrl" | "onMutate">;
   } = {},
 ) {
   const db = new Database(dbPath, { create: true });
+  const pushService = createPushService(db, {
+    publicUrl: options.publicUrl,
+    onMutate: options.onMutate,
+    ...options.push,
+  });
   const table = (name: string) =>
     !!db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
   const fresh = !table("matches");
@@ -962,6 +969,20 @@ export function matches(
           ]);
         })();
         notify(match.matchId);
+        const hostRow = current.find((s) => s.seat === "you" && s.kind === "human" && s.owner);
+        if (hostRow?.owner && hostRow.owner !== key) {
+          void pushService.notifyOwner(
+            hostRow.owner,
+            {
+              title: "Friend joined — Innovation",
+              body: `${chosen} joined your table.`,
+              tag: `innovation-join-${match.matchId}`,
+              url: "/",
+              matchId: match.matchId,
+            },
+            `join-${match.matchId.slice(0, 24)}`,
+          );
+        }
       } else {
         db.run("INSERT OR REPLACE INTO players (key,matchId,seat) VALUES (?,?,?)", [
           key,
@@ -1011,6 +1032,66 @@ export function matches(
     const loaded = await state(key);
     if (!loaded) throw new Problem("This table expired after a rules update. Start a new game.", 410);
     return loaded;
+  }
+
+  /** Sends Web Push notifications when control passes to a human seat or a match ends. */
+  function pushTurnUpdate(
+    match: MatchRow,
+    actorSeat: Seat,
+    afterView: Snapshot["view"],
+    history: string[],
+  ) {
+    const rows = seatsOf.all(match.matchId);
+    const actorRow = rows.find((r) => r.seat === actorSeat);
+    const tag = `innovation-turn-${match.matchId}`;
+    const topic = `turn-${match.matchId.slice(0, 24)}`;
+
+    if (afterView.status.finished) {
+      for (const row of rows) {
+        if (row.kind !== "human" || !row.owner) continue;
+        if (row.seat === actorSeat && actorRow?.kind === "human") continue;
+        const players = Object.fromEntries(rows.map((r) => [r.seat, display(r, row.seat)]));
+        const winners = afterView.status.winners;
+        const body = winners.includes(row.seat)
+          ? "You won the match!"
+          : winners.length
+            ? `${winners.map((s) => players[s]?.name ?? playerName[s]).join(" & ")} won the match.`
+            : "The match ended in a draw.";
+        void pushService.notifyOwner(
+          row.owner,
+          { title: "Game over — Innovation", body, tag, url: "/", matchId: match.matchId },
+          topic,
+        );
+      }
+      return;
+    }
+
+    if (afterView.store.turn.phase === "setup") return;
+
+    const nextSeat = actingSeat(afterView);
+    if (nextSeat === actorSeat) return;
+    const nextRow = rows.find((r) => r.seat === nextSeat);
+    if (nextRow?.kind !== "human" || !nextRow.owner) return;
+
+    const players = Object.fromEntries(rows.map((r) => [r.seat, display(r, nextSeat)]));
+    const latestLine = history[0] ? named(history[0], players, nextSeat).replace(/\.$/, "") : "";
+    const isChoice = Boolean(afterView.pending && afterView.pending.seat === nextSeat);
+    const title = isChoice ? "Your choice — Innovation" : "Your turn — Innovation";
+    const { turn } = afterView.store;
+    const actionsLabel = `${turn.actionsRemaining} ${turn.actionsRemaining === 1 ? "action" : "actions"}`;
+    const turnMeta = `Turn ${turn.turnNumber} · ${actionsLabel}`;
+    const body = isChoice
+      ? latestLine
+        ? `${latestLine}. Respond to continue.`
+        : "A dogma effect awaits your choice."
+      : latestLine
+        ? `${latestLine} · ${turnMeta}`
+        : turnMeta;
+    void pushService.notifyOwner(
+      nextRow.owner,
+      { title, body, tag, url: "/", matchId: match.matchId },
+      topic,
+    );
   }
 
   /**
@@ -1070,6 +1151,7 @@ export function matches(
     }
     options.onMutate?.();
     notify(match.matchId);
+    pushTurnUpdate(updated, seat, result.view, history);
     return { result, updated, summary };
   }
 
@@ -1137,7 +1219,20 @@ export function matches(
     while (queues.size > 0 || finalizing.size > 0 || recording.size > 0) {
       await Promise.allSettled([...queues.values(), ...finalizing.values(), ...recording.values()]);
     }
+    await pushService.flush();
   }
+
+  const push = {
+    config: (key: string) => pushService.config(key),
+    async subscribe(key: string, input: unknown) {
+      try {
+        return await pushService.subscribe(key, input);
+      } catch (err) {
+        throw new Problem(err instanceof Error ? err.message : "Invalid push subscription.", 400);
+      }
+    },
+    unsubscribe: (key: string, endpoint?: unknown) => pushService.unsubscribe(key, endpoint),
+  };
 
   // Admin: every table on this server. Only browsers signed in with ADMIN_TOKEN reach it.
   const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
@@ -1288,6 +1383,7 @@ export function matches(
     start,
     state,
     admin,
+    push,
     join,
     fill,
     move,

@@ -3,10 +3,12 @@ import {
   type Catalog,
   type Color,
   type Seat,
+  type SetId,
   type View,
   board,
   colors,
   drawSupply,
+  icons,
   pile,
   supply,
   supplyAges,
@@ -36,6 +38,27 @@ export type MovePlan = {
   returnedAges: { age: number; count: number }[];
   splayChanges: SplayChange[];
 };
+
+export type StageCardItem = {
+  id?: string;
+  age?: number;
+  set: SetId;
+  phase: "draw" | "discard";
+  actionLabel: string;
+  sourceAge?: number;
+  dest?: DepartDestination;
+};
+
+export type DogmaStagePlan = {
+  cardId?: string;
+  headline: string;
+  draws: StageCardItem[];
+  discards: StageCardItem[];
+  holdMs: number;
+};
+
+export const STAGE_HOLD_MS = 500;
+const MAX_STAGE_ITEMS_PER_PHASE = 10;
 
 const splayArrows: Record<string, string> = {
   left: "←",
@@ -170,4 +193,245 @@ export function resolveDepartedDestination(
   }
 
   return { kind: "discard", label: "Removed" };
+}
+
+function knownVisibleIds(view: View): Set<string> {
+  const ids = new Set<string>();
+  for (const id of pile(view, "hand", view.viewer).cards ?? []) ids.add(id);
+  for (const zone of ["score", "forecast", "museum", "display"] as const) {
+    for (const id of pile(view, zone, view.viewer).cards ?? []) ids.add(id);
+  }
+  for (const seat of view.seats) {
+    for (const color of colors) {
+      for (const id of board(view, seat, color).cards ?? []) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/** Collects expansion sets of newly added face-down card backs per age across hidden piles. */
+function addedBackSetsByAge(start: View, end: View): Map<number, SetId[]> {
+  const added = new Map<number, SetId[]>();
+  const zones = ["hand", "score", "forecast", "safe"] as const;
+  for (const seat of end.seats) {
+    for (const zone of zones) {
+      const afterPile = pile(end, zone, seat);
+      if (afterPile.cards?.length || !afterPile.backs?.length) continue;
+      const beforePile = pile(start, zone, seat);
+      const beforeCounts = new Map<string, number>();
+      for (const b of beforePile.backs ?? []) {
+        const k = `${b.age}|${b.set}`;
+        beforeCounts.set(k, (beforeCounts.get(k) ?? 0) + 1);
+      }
+      for (const b of afterPile.backs) {
+        const k = `${b.age}|${b.set}`;
+        const prev = beforeCounts.get(k) ?? 0;
+        if (prev > 0) {
+          beforeCounts.set(k, prev - 1);
+        } else {
+          const list = added.get(b.age) ?? [];
+          list.push(b.set);
+          added.set(b.age, list);
+        }
+      }
+    }
+  }
+  return added;
+}
+
+/**
+ * Builds a sequential Draw -> Discard/Return stage plan for multi-draw and draw-and-discard dogmas
+ * (such as Alchemy), where cards arrive on the main screen one after another and then wait 500ms
+ * after the dogma completes before dismissing.
+ */
+export function buildDogmaSequence(
+  start: View,
+  end: View,
+  entry: Entry,
+  catalog: Catalog,
+  plan = buildMovePlan(start, end, entry),
+): DogmaStagePlan | null {
+  if (!plan.choreographed || start.store.turn.phase === "setup") return null;
+
+  const beforeKnown = knownVisibleIds(start);
+  const startHand = pile(start, "hand", end.viewer).cards ?? [];
+  const endHand = pile(end, "hand", end.viewer).cards ?? [];
+  const endHandSet = new Set(endHand);
+  const draws: StageCardItem[] = [];
+  const discards: StageCardItem[] = [];
+  const accountedDrawByAge = new Map<number, number>();
+  const accountedReturnByAge = new Map<number, number>();
+  const seenDrawIds = new Set<string>();
+
+  const noteDrawAge = (age?: number) => {
+    if (age !== undefined) accountedDrawByAge.set(age, (accountedDrawByAge.get(age) ?? 0) + 1);
+  };
+
+  // 1. Cards drawn visibly into the viewer's hand.
+  for (const id of endHand) {
+    if (beforeKnown.has(id) || seenDrawIds.has(id)) continue;
+    const card = catalog.cards[id];
+    const age = card?.age ?? card?.value;
+    seenDrawIds.add(id);
+    noteDrawAge(age);
+    draws.push({
+      id,
+      age,
+      set: card?.set ?? "base",
+      phase: "draw",
+      actionLabel: "Drawn",
+      sourceAge: age,
+    });
+  }
+
+  // 2. Cards drawn directly onto any player's board during a dogma (draw & meld / draw & tuck).
+  if (!plan.meld) {
+    for (const seat of end.seats) {
+      for (const color of colors) {
+        const ids = board(end, seat, color).cards ?? [];
+        const top = ids.at(-1);
+        for (const id of ids) {
+          if (beforeKnown.has(id) || seenDrawIds.has(id)) continue;
+          const card = catalog.cards[id];
+          const age = card?.age ?? card?.value;
+          seenDrawIds.add(id);
+          noteDrawAge(age);
+          draws.push({
+            id,
+            age,
+            set: card?.set ?? "base",
+            phase: "draw",
+            actionLabel: id === top ? "Drawn & Melded" : "Drawn & Tucked",
+            sourceAge: age,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Cards drawn directly into viewer's own score/forecast/museum/display zones.
+  for (const zone of ["score", "forecast", "museum", "display"] as const) {
+    for (const id of pile(end, zone, end.viewer).cards ?? []) {
+      if (beforeKnown.has(id) || seenDrawIds.has(id)) continue;
+      const card = catalog.cards[id];
+      const age = card?.age ?? card?.value;
+      seenDrawIds.add(id);
+      noteDrawAge(age);
+      draws.push({
+        id,
+        age,
+        set: card?.set ?? "base",
+        phase: "draw",
+        actionLabel:
+          zone === "score" ? "Drawn & Scored" : zone === "forecast" ? "Foreshadowed" : "Drawn",
+        sourceAge: age,
+      });
+    }
+  }
+
+  // 4. Remaining unseen face-down draws inferred from supply deck deltas + hidden pile backs.
+  const newBackSets = addedBackSetsByAge(start, end);
+  const deckDeltaAges = new Set(plan.drawnAges.map((item) => item.age));
+  let unmatchedVisibleDraws = 0;
+  for (const [age, count] of accountedDrawByAge) {
+    if (!deckDeltaAges.has(age)) unmatchedVisibleDraws += count;
+  }
+  for (const item of plan.drawnAges) {
+    let remaining = item.count - (accountedDrawByAge.get(item.age) ?? 0);
+    if (remaining > 0 && unmatchedVisibleDraws > 0) {
+      const overlap = Math.min(remaining, unmatchedVisibleDraws);
+      remaining -= overlap;
+      unmatchedVisibleDraws -= overlap;
+    }
+    if (remaining <= 0) continue;
+    const setPool = newBackSets.get(item.age) ?? [];
+    for (let i = 0; i < remaining; i++) {
+      draws.push({
+        age: item.age,
+        set: setPool.shift() ?? "base",
+        phase: "draw",
+        actionLabel: "Drawn",
+        sourceAge: item.age,
+      });
+    }
+  }
+
+  // 5. Cards that left the viewer's hand (returned, scored, tucked, transferred, junked, etc.).
+  const endBoardIds = new Set<string>();
+  for (const seat of end.seats) {
+    for (const color of colors) {
+      for (const id of board(end, seat, color).cards ?? []) endBoardIds.add(id);
+    }
+  }
+  for (const id of startHand) {
+    if (endHandSet.has(id)) continue;
+    // Skip a normal meld action's single card moving from hand to board.
+    if (plan.meld && endBoardIds.has(id)) continue;
+    const card = catalog.cards[id];
+    const age = card?.age ?? card?.value;
+    const dest = resolveDepartedDestination(id, "hand", start, end, catalog);
+    if (dest.kind === "deck") {
+      accountedReturnByAge.set(dest.age, (accountedReturnByAge.get(dest.age) ?? 0) + 1);
+    }
+    discards.push({
+      id,
+      age,
+      set: card?.set ?? "base",
+      phase: "discard",
+      actionLabel: dest.label,
+      dest,
+    });
+  }
+
+  // 6. Remaining unseen returned cards inferred from supply deck increases (avoiding double-counting viewer departures).
+  let unaccountedViewerDepartures =
+    discards.length - [...accountedReturnByAge.values()].reduce((a, b) => a + b, 0);
+  for (const item of plan.returnedAges) {
+    let remaining = item.count - (accountedReturnByAge.get(item.age) ?? 0);
+    if (remaining > 0 && unaccountedViewerDepartures > 0) {
+      const overlap = Math.min(remaining, unaccountedViewerDepartures);
+      remaining -= overlap;
+      unaccountedViewerDepartures -= overlap;
+    }
+    if (remaining <= 0) continue;
+    for (let i = 0; i < remaining; i++) {
+      discards.push({
+        age: item.age,
+        set: "base",
+        phase: "discard",
+        actionLabel: "Returned",
+        dest: { kind: "deck", age: item.age, label: "Returned" },
+      });
+    }
+  }
+
+  // 7. Alchemy bust case: drew Age 4 cards and hit red, returning all drawn cards + entire hand so net Age 4 delta is 0.
+  if (
+    plan.dogma &&
+    entry.card === "alchemy" &&
+    draws.length === 0 &&
+    discards.some((d) => d.dest?.kind === "deck")
+  ) {
+    const castleDraws = Math.floor((icons(start, entry.seat, catalog).castle ?? 0) / 3);
+    for (let i = 0; i < Math.min(castleDraws, MAX_STAGE_ITEMS_PER_PHASE); i++) {
+      draws.push({
+        age: 4,
+        set: "base",
+        phase: "draw",
+        actionLabel: "Drawn · Returned",
+        sourceAge: 4,
+      });
+    }
+  }
+
+  const shouldStage = draws.length >= 2 || (plan.dogma && discards.length >= 2);
+  if (!shouldStage) return null;
+
+  return {
+    cardId: entry.card,
+    headline: entry.text,
+    draws: draws.slice(0, MAX_STAGE_ITEMS_PER_PHASE),
+    discards: discards.slice(0, MAX_STAGE_ITEMS_PER_PHASE),
+    holdMs: STAGE_HOLD_MS,
+  };
 }

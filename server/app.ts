@@ -18,6 +18,25 @@ const headers = {
 };
 const encoder = new TextEncoder();
 
+const manifestJson = JSON.stringify({
+  name: "Innovation Ultimate",
+  short_name: "Innovation",
+  description: "2–4 player Innovation Ultimate tabletop client with turn push notifications.",
+  start_url: "/",
+  scope: "/",
+  display: "standalone",
+  background_color: "#111623",
+  theme_color: "#111623",
+  icons: [
+    {
+      src: "/art/wonder.webp",
+      sizes: "512x512",
+      type: "image/webp",
+      purpose: "any",
+    },
+  ],
+});
+
 export function app({ games, catalogJson, assets, cookie, published }: Options) {
   // Requests must name this machine or the published address, which blocks DNS rebinding.
   const hosts = new Set(["localhost", "127.0.0.1", ...(published ? [published.hostname] : [])]);
@@ -32,12 +51,23 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
       });
     }
     if (!hosts.has(hostname)) return new Response(null, { status: 403 });
+    if (pathname === "/manifest.webmanifest" && (req.method === "GET" || req.method === "HEAD")) {
+      return new Response(req.method === "HEAD" ? null : manifestJson, {
+        status: 200,
+        headers: {
+          ...headers,
+          "Cache-Control": "no-cache",
+          "Content-Type": "application/manifest+json; charset=utf-8",
+        },
+      });
+    }
     const asset = assets.get(pathname);
     if (asset)
       return new Response(Bun.file(asset), {
         headers: {
           ...headers,
           "Cache-Control": pathname.endsWith(".webp") ? "private, max-age=86400" : "no-cache",
+          ...(pathname === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
         },
       });
     if (pathname === "/api/catalog")
@@ -60,6 +90,8 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
     try {
       if (pathname === "/api/game" && req.method === "GET") return reply(await games.state(key));
       if (pathname === "/api/replay" && req.method === "GET") return reply(await games.replay(key));
+      if (pathname === "/api/push/config" && req.method === "GET")
+        return reply(await games.push.config(key));
       if (pathname === "/api/events" && req.method === "GET") {
         server.timeout(req, 0);
         return events(req, (listener) => games.watch(key, listener));
@@ -118,6 +150,14 @@ export function app({ games, catalogJson, assets, cookie, published }: Options) 
         return reply(await games.fill(key, body?.seat));
       }
       if (pathname === "/api/move") return reply(await games.move(key, await req.json()));
+      if (pathname === "/api/push/subscribe") {
+        const body = await req.json().catch(() => null);
+        return reply(await games.push.subscribe(key, body));
+      }
+      if (pathname === "/api/push/unsubscribe") {
+        const body = await req.json().catch(() => null);
+        return reply(games.push.unsubscribe(key, body?.endpoint));
+      }
       if (pathname.startsWith("/api/admin/")) {
         const body = await req.json().catch(() => null);
         if (pathname === "/api/admin/sign-in") return reply(games.admin.signIn(key, body?.token));
