@@ -23,6 +23,9 @@ export interface BotRuntimeInfo {
   mode: "neural" | "heuristic";
   baseModel: string | null;
   ultimateModel: string | null;
+  baseLabel?: string | null;
+  ultimateLabel?: string | null;
+  noopProbeActive?: boolean;
   reason?: string;
 }
 
@@ -34,11 +37,17 @@ export interface BotHandle {
 }
 
 interface InnobotAdapterLike {
-  readonly models: { base: string | null; ultimate: string | null };
+  readonly models: {
+    base: string | null;
+    ultimate: string | null;
+    baseLabel?: string | null;
+    ultimateLabel?: string | null;
+  };
+  readonly noopProbeActive?: boolean;
   choose(
     snapshot: { view: unknown; legalActions: readonly unknown[] },
     opts?: { extensions?: readonly string[]; matchId?: string },
-  ): Promise<{ index: number; selected?: string[]; model: "v1-base" | "v2-ultimate" }>;
+  ): Promise<{ index: number; selected?: string[]; model: string }>;
   clearMatch(matchId: string): void;
   close(): Promise<void>;
 }
@@ -47,6 +56,8 @@ interface InnobotModuleLike {
   createServerBotAdapter?: (opts?: {
     modelsDir?: string;
     cardsPath?: string;
+    innovationRoot?: string;
+    pluginPack?: string;
     intraOpNumThreads?: number;
   }) => Promise<InnobotAdapterLike>;
 }
@@ -112,6 +123,7 @@ function heuristicHandle(reason: string): BotHandle {
  */
 export async function loadBotChooser(options?: {
   root?: string;
+  pluginPack?: string;
   innobotDir?: string;
   modelsDir?: string;
   enabled?: boolean;
@@ -121,10 +133,12 @@ export async function loadBotChooser(options?: {
   const enabled = options?.enabled ?? env.INNOBOT_ENABLED !== "0";
   if (!enabled) return heuristicHandle("disabled via INNOBOT_ENABLED=0");
 
+  const innovationRoot = resolve(options?.root ?? env.INNOVATION_ROOT?.trim() ?? "../innovation");
+  const pluginPack = resolve(
+    options?.pluginPack ?? env.PLUGIN_PACK?.trim() ?? resolve(innovationRoot, "../innovation-plugins"),
+  );
   const innobotDir = resolve(
-    options?.innobotDir ??
-      env.INNOBOT_DIR?.trim() ??
-      resolve(options?.root ?? "../innovation", "../innobot"),
+    options?.innobotDir ?? env.INNOBOT_DIR?.trim() ?? resolve(innovationRoot, "../innobot"),
   );
   const adapterPath = resolve(innobotDir, "src/adapter.ts");
   if (!existsSync(adapterPath)) {
@@ -143,6 +157,8 @@ export async function loadBotChooser(options?: {
     const adapter = await mod.createServerBotAdapter({
       modelsDir,
       cardsPath,
+      innovationRoot,
+      pluginPack,
       intraOpNumThreads: 1,
     });
     let fallbackLogged = false;
@@ -174,6 +190,9 @@ export async function loadBotChooser(options?: {
         mode: "neural",
         baseModel: adapter.models.base,
         ultimateModel: adapter.models.ultimate,
+        baseLabel: adapter.models.baseLabel ?? null,
+        ultimateLabel: adapter.models.ultimateLabel ?? null,
+        noopProbeActive: Boolean(adapter.noopProbeActive),
       },
     };
   } catch (err) {

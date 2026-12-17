@@ -10,8 +10,10 @@ import { fakeEngine } from "./fakeEngine";
 const INNOBOT_DIR = resolve(import.meta.dir, "../../innobot");
 const HAS_INNOBOT_MODELS =
   existsSync(resolve(INNOBOT_DIR, "src/adapter.ts")) &&
-  existsSync(resolve(INNOBOT_DIR, "models/v1-base/model.onnx")) &&
-  existsSync(resolve(INNOBOT_DIR, "models/v2-ultimate/model.onnx"));
+  (existsSync(resolve(INNOBOT_DIR, "models/v3-base/model.onnx")) ||
+    existsSync(resolve(INNOBOT_DIR, "models/v1-base/model.onnx"))) &&
+  (existsSync(resolve(INNOBOT_DIR, "models/v3-ultimate/model.onnx")) ||
+    existsSync(resolve(INNOBOT_DIR, "models/v2-ultimate/model.onnx")));
 
 describe("Bot loader & /healthz mode", () => {
   test("falls back cleanly to heuristic when disabled or missing", async () => {
@@ -47,13 +49,17 @@ describe("Bot loader & /healthz mode", () => {
   });
 
   test.skipIf(!HAS_INNOBOT_MODELS)(
-    "loads neural v1-base + v2-ultimate adapter from sibling innobot",
+    "loads neural v3-base + v3-ultimate adapter with leak-safe noop prober from sibling innobot",
     async () => {
-      const bot = await loadBotChooser({ innobotDir: INNOBOT_DIR });
+      const bot = await loadBotChooser({
+        root: resolve(import.meta.dir, "../../innovation"),
+        innobotDir: INNOBOT_DIR,
+      });
       try {
         expect(bot.info.mode).toBe("neural");
-        expect(bot.info.baseModel).toContain("v1-base/model.onnx");
-        expect(bot.info.ultimateModel).toContain("v2-ultimate/model.onnx");
+        expect(bot.info.baseModel).toMatch(/v[13]-base\/model\.onnx$/);
+        expect(bot.info.ultimateModel).toMatch(/v[23]-ultimate\/model\.onnx$/);
+        expect(bot.info.noopProbeActive).toBe(true);
       } finally {
         await bot.close();
       }

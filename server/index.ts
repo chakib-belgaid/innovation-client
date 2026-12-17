@@ -53,7 +53,7 @@ if (adminToken && adminToken.length < 16) throw Error("ADMIN_TOKEN must be at le
 const bot = await loadBotChooser({ root });
 console.log(
   bot.info.mode === "neural"
-    ? `Neural bot enabled (base=${bot.info.baseModel ? "v1-base" : "none"}, ultimate=${bot.info.ultimateModel ? "v2-ultimate" : "none"})`
+    ? `Neural bot enabled (base=${bot.info.baseLabel ?? (bot.info.baseModel ? "custom" : "none")}, ultimate=${bot.info.ultimateLabel ?? (bot.info.ultimateModel ? "custom" : "none")}, noopProbe=${bot.info.noopProbeActive ? "on" : "off"})`
     : `Heuristic bot active (${bot.info.reason ?? "default"})`,
 );
 const games = matches(engineUrl, join(data, "sessions.sqlite"), catalog, {
