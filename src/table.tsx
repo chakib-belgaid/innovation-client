@@ -44,7 +44,10 @@ import {
   type Special,
   type View,
   type Extension,
-  supply,
+  type SetId,
+  activeDeckSets,
+  isDrawDeckSet,
+  setSupply,
   supplyAges,
   drawSupply,
   bonusPoints,
@@ -741,12 +744,12 @@ function sortedCardBacks(targetPile: ReturnType<typeof pile>) {
     ...(targetPile.backs ?? []),
     ...Array.from({ length: Math.max(0, targetPile.count - (targetPile.backs?.length ?? 0)) }, () => ({
       age: undefined as number | undefined,
-      set: "base" as const,
+      set: undefined as SetId | undefined,
     })),
-  ].sort((a, b) => (a.age ?? 99) - (b.age ?? 99) || a.set.localeCompare(b.set));
+  ].sort((a, b) => (a.age ?? 99) - (b.age ?? 99) || (a.set ?? "zzz").localeCompare(b.set ?? "zzz"));
   const counts = new Map<string, number>();
   return raw.map((back) => {
-    const base = `${back.set}-${back.age ?? "x"}`;
+    const base = `${back.set ?? "unknown"}-${back.age ?? "x"}`;
     const n = (counts.get(base) ?? 0) + 1;
     counts.set(base, n);
     return { ...back, key: `${base}-${n}` };
@@ -1597,25 +1600,90 @@ function Details({
   );
 }
 
-function Decks({ v, draw, maxAge = Infinity }: { v: View; draw?: Action; maxAge?: number }) {
+function Decks({
+  v,
+  draw,
+  enabled,
+  maxAge = Infinity,
+}: {
+  v: View;
+  draw?: Action;
+  enabled?: readonly Extension[];
+  maxAge?: number;
+}) {
   const next = draw?.type === "draw" ? draw.age : Infinity;
   // Ages above the table's highest age are never dealt, so they are not shown as empty decks.
   const ages = supplyAges(v).filter((age) => age <= maxAge);
   const first = ages.find((a) => a >= next && drawSupply(v, a));
+  const sets = activeDeckSets(v, enabled);
+  const multi = sets.length > 1;
+
+  if (!multi) {
+    return (
+      <section className="decks" aria-label="Supply">
+        <SetBadge set="base" pill />
+        {ages.map((age) => {
+          const count = setSupply(v, "base", age);
+          const isNext = count > 0 && age === first;
+          return (
+            <div
+              key={age}
+              data-set="base"
+              data-deck={age}
+              data-deck-set="base"
+              data-deck-age={age}
+              data-next-draw={isNext || undefined}
+              className={`deck-cell ${count ? (isNext ? "active" : "") : "empty"}`}
+              title={`Age ${age} · Base · ${count} card${count === 1 ? "" : "s"} left${isNext ? " (next draw)" : ""}`}
+            >
+              <strong>{age}</strong>
+              <small>×{count}</small>
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+
   return (
-    <section className="decks" aria-label="Supply">
-      <span>Ages</span>
-      {ages.map((age) => {
-        const count = supply(v, age);
+    <section className="decks decks-multi" aria-label="Supply">
+      {sets.map((set) => {
+        const rowHasNext =
+          first !== undefined && isDrawDeckSet(set, first) && setSupply(v, set, first) > 0;
         return (
-          <div
-            key={age}
-            data-deck={age}
-            className={count ? (age === first ? "active" : "") : "empty"}
-            title={`Age ${age} · ${count} cards left`}
-          >
-            <strong>{age}</strong>
-            <small>×{count}</small>
+          <div key={set} className="deck-row" data-set={set} data-next-draw={rowHasNext || undefined}>
+            <span className="deck-row-label">
+              <SetBadge set={set} pill />
+            </span>
+            <div className="deck-cells">
+              {ages.map((age) => {
+                if (age === 0 && set !== "figures") {
+                  return (
+                    <div key={age} className="deck-cell deck-na" aria-hidden="true">
+                      —
+                    </div>
+                  );
+                }
+                const count = setSupply(v, set, age);
+                const isNext = count > 0 && age === first && isDrawDeckSet(set, age);
+                const isPrimaryAnchor = age === 0 ? set === "figures" : set === "base";
+                return (
+                  <div
+                    key={age}
+                    data-set={set}
+                    data-deck={isPrimaryAnchor ? age : undefined}
+                    data-deck-set={set}
+                    data-deck-age={age}
+                    data-next-draw={isNext || undefined}
+                    className={`deck-cell ${count ? (isNext ? "active" : "") : "empty"}`}
+                    title={`Age ${age} · ${promptName(set)} · ${count} card${count === 1 ? "" : "s"} left${isNext ? " (next draw)" : ""}`}
+                  >
+                    <strong>{age}</strong>
+                    <small>×{count}</small>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         );
       })}
@@ -1958,7 +2026,7 @@ export function Table({
                 allHands={game.admin?.allHands}
               />
             </div>
-            <Decks v={v} draw={draw} maxAge={game.rules?.maxAge} />
+            <Decks v={v} draw={draw} enabled={game.extensions} maxAge={game.rules?.maxAge} />
             <Player
               enabled={game.extensions}
               compact={compact}

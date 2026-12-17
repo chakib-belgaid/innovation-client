@@ -486,6 +486,34 @@ export function scorePoints(v: View, seat: Seat, c: Catalog): number | null {
 export function yourPoints(v: View, c: Catalog) {
   return scorePoints(v, v.viewer, c) ?? 0;
 }
+export const deckZoneBySet: Record<SetId, string> = {
+  base: "deck",
+  unseen: "unseenDeck",
+  echoes: "echoesDeck",
+  cities: "citiesDeck",
+  artifacts: "artifactsDeck",
+  figures: "figuresDeck",
+};
+const drawDeckSets: readonly SetId[] = ["base", "unseen", "echoes"];
+export function setSupply(v: View, set: SetId, age: number): number {
+  return pile(v, deckZoneBySet[set], undefined, String(age)).count;
+}
+/** Returns the ordered deck sets present on this table (Base first, followed by enabled/populated extensions). */
+export function activeDeckSets(v: View, enabled: readonly Extension[] = []): SetId[] {
+  const sets: SetId[] = ["base"];
+  for (const ext of extensions) {
+    const zone = deckZoneBySet[ext];
+    if (enabled.includes(ext) || v.piles.some((p) => p.zone === zone && p.count > 0)) {
+      sets.push(ext);
+    }
+  }
+  return sets;
+}
+/** Whether a standard Draw action at `age` can draw from `set`'s deck. */
+export function isDrawDeckSet(set: SetId, age: number): boolean {
+  if (age === 0) return set === "figures";
+  return drawDeckSets.includes(set);
+}
 export function supplyAges(v: View) {
   return v.store?.age0Introduced || pile(v, "figuresDeck", undefined, "0").count > 0
     ? [0, ...eras]
