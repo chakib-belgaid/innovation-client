@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://innovation-w8lw.onrender.com/">
+  <a href="https://innovation-web-amplify.amplify.app/">
     <img src="docs/assets/banner.webp" alt="Innovation Client — Browser Tabletop for Innovation Ultimate" width="100%" />
   </a>
 </p>
@@ -11,11 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="https://innovation-w8lw.onrender.com/">
-    <img src="https://img.shields.io/badge/▶_Play_Online-innovation--w8lw.onrender.com-e7c873?style=for-the-badge&labelColor=131728" alt="Play Online (Render)" />
+  <a href="https://innovation-web-amplify.amplify.app/">
+    <img src="https://img.shields.io/badge/▶_Play_Online-AWS_Amplify-e7c873?style=for-the-badge&labelColor=131728" alt="Play Online (AWS Amplify)" />
   </a>
-  <a href="https://preview-hntt--innovation-web-amplify.amplify.app/">
-    <img src="https://img.shields.io/badge/▶_Alt_Host-AWS_Amplify-ff9900?style=for-the-badge&labelColor=131728" alt="Play Online (AWS Amplify)" />
+  <a href="https://innovation-w8lw.onrender.com/">
+    <img src="https://img.shields.io/badge/▶_Mirror_(Neural_Bots)-Render-4474a8?style=for-the-badge&labelColor=131728" alt="Play Online (Render Mirror)" />
   </a>
   <a href="https://github.com/innovation-gift">
     <img src="https://img.shields.io/badge/Org-innovation--gift-4474a8?style=for-the-badge&labelColor=131728" alt="innovation-gift organization" />
@@ -23,8 +23,8 @@
   <img src="https://img.shields.io/badge/Sets-Base_%2B_5_Expansions_(705_Cards)-3e8e68?style=for-the-badge&labelColor=131728" alt="Base plus 5 Expansions" />
 </p>
 
-> **Play in your browser:** [**https://innovation-w8lw.onrender.com/**](https://innovation-w8lw.onrender.com/) _(Render Free — initial wake after idle may take ~30 s)._
-> **Alternative host (AWS Amplify):** [**https://preview-hntt--innovation-web-amplify.amplify.app/**](https://preview-hntt--innovation-web-amplify.amplify.app/) _(AWS Amplify Gen 3 + managed PostgreSQL — heuristic bots, fast wake)._
+> **Play in your browser (AWS Amplify):** [**https://innovation-web-amplify.amplify.app/**](https://innovation-web-amplify.amplify.app/) _(AWS Amplify Gen 3 + managed PostgreSQL — heuristic bots, fast wake)._
+> **Mirror (Render Free — neural ONNX bots):** [**https://innovation-w8lw.onrender.com/**](https://innovation-w8lw.onrender.com/) _(currently affected by Render Free Tier outage; initial wake after idle normally takes ~30 s)._
 >
 > **Unofficial hobby project:** Not affiliated in any way with Asmadi Games, Carl Chudyk, or Board Game Arena.
 
