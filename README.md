@@ -21,6 +21,8 @@
 </p>
 
 > **Play in your browser:** [**https://innovation-w8lw.onrender.com/**](https://innovation-w8lw.onrender.com/) _(Render Free — initial wake after idle may take ~30 s)._
+>
+> **Unofficial hobby project:** Not affiliated in any way with Asmadi Games, Carl Chudyk, or Board Game Arena.
 
 ![Live 3-player desktop match with Base and all five expansions, separate extension decks, face-down backs, and clickable game log](docs/screenshots/table-desktop.webp)
 
@@ -183,4 +185,4 @@ Part of the [**`innovation-gift`**](https://github.com/innovation-gift) open-sou
 
 The original client and server source code in this repository is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for full terms.
 
-**Unofficial Fan Project Disclaimer:** _Innovation_ and _Innovation Ultimate_ are designed by Carl Chudyk and published by Asmadi Games. This project is an independent, unofficial, non-commercial fan project and has no affiliation with, sponsorship by, or endorsement from Asmadi Games, Carl Chudyk, Board Game Arena (BGA), or any other rights holder. This repository distributes original client/server code, repo-owned theme scenes, and illustrative UI screenshots — no game rules engine, card database, or external asset bundle is distributed here, and this license grants no rights to any third-party intellectual property or trademarks.
+**Unofficial Hobby Project Disclaimer:** _Innovation_ and _Innovation Ultimate_ are designed by Carl Chudyk and published by Asmadi Games. This repository is a personal, independent, non-commercial hobby project and is **not affiliated in any way with, sponsored by, or endorsed by Asmadi Games**, Carl Chudyk, Board Game Arena (BGA), or any other rights holder. This repository distributes original client/server code, repo-owned theme scenes, and illustrative UI screenshots — no game rules engine, card database, or external asset bundle is distributed here, and this license grants no rights to any third-party intellectual property or trademarks.
