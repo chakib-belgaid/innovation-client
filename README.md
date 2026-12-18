@@ -1,8 +1,28 @@
-# Innovation Web
+<p align="center">
+  <a href="https://innovation-w8lw.onrender.com/">
+    <img src="docs/assets/banner.webp" alt="Innovation Client — Browser Tabletop for Innovation Ultimate" width="100%" />
+  </a>
+</p>
 
-A local-first web client for **Innovation Ultimate** built with React, TypeScript, and Bun. Play 2–4 player matches against heuristic bots, invite friends over LAN or an HTTPS tunnel, or mix both — with support for the Base game and all five expansions (**Unseen**, **Echoes**, **Cities**, **Artifacts**, and **Figures**).
+<h1 align="center">Innovation Client</h1>
 
-![Live 3-player desktop match with all five expansions, clickable game log, and card family badges](docs/screenshots/table-desktop.webp)
+<p align="center">
+  A local-first and online-ready browser tabletop for <strong>Innovation Ultimate</strong> built with React, TypeScript, and Bun — 2–4 player matches against bots or friends across Base and all five expansions.
+</p>
+
+<p align="center">
+  <a href="https://innovation-w8lw.onrender.com/">
+    <img src="https://img.shields.io/badge/▶_Play_Online-innovation--w8lw.onrender.com-e7c873?style=for-the-badge&labelColor=131728" alt="Play Online" />
+  </a>
+  <a href="https://github.com/innovation-gift">
+    <img src="https://img.shields.io/badge/Org-innovation--gift-4474a8?style=for-the-badge&labelColor=131728" alt="innovation-gift organization" />
+  </a>
+  <img src="https://img.shields.io/badge/Sets-Base_%2B_5_Expansions_(705_Cards)-3e8e68?style=for-the-badge&labelColor=131728" alt="Base plus 5 Expansions" />
+</p>
+
+> **Play in your browser:** [**https://innovation-w8lw.onrender.com/**](https://innovation-w8lw.onrender.com/) _(Render Free — initial wake after idle may take ~30 s)._
+
+![Live 3-player desktop match with Base and all five expansions, separate extension decks, face-down backs, and clickable game log](docs/screenshots/table-desktop.webp)
 
 ## Features
 
@@ -148,6 +168,16 @@ bun run test:browser
 ```
 
 Set `PORT=4174` when targeting a separate instance. The integration suite verifies seat visibility and plays combinations of player counts and extensions to terminal states; the Playwright suite covers desktop and 390 px phone layouts, Card Library, reload recovery, splay slot geometry, compact view, Web Audio output, reduced motion and ambient pause, layered themes, clickable log inspection, card family badges, Safe/Forecast/Cities/Artifacts/Figures flows, and full matches.
+
+## Innovation Gift Ecosystem
+
+Part of the [**`innovation-gift`**](https://github.com/innovation-gift) open-source fan ecosystem — [**Play Online**](https://innovation-w8lw.onrender.com/).
+
+- [**`innovation`**](https://github.com/innovation-gift/innovation) — Deterministic card-game engine, `@innovation/card-sdk`, and HTTP/SSE/SQLite server
+- [**`innovation-plugins`**](https://github.com/innovation-gift/innovation-plugins) — Base + 5 expansion ruleset plugins
+- [**`innobot`**](https://github.com/innovation-gift/innobot) — PPO self-play RL harness and ONNX neural bot
+- [**`innovation-online`**](https://github.com/innovation-gift/innovation-online) — Docker, Render, and Neon PostgreSQL hosting stack
+- [**`innovation-player`**](https://github.com/innovation-gift/innovation-player) — Python CLI client and bot party simulator
 
 ## License & Disclaimer
 
